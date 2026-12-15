@@ -524,5 +524,7 @@ extraction/zArith_dec.ml
 extraction/zArith_dec.mli
 extraction/zbits.ml
 extraction/zbits.mli
+extraction/zaux.ml
+extraction/zaux.mli
 extraction/zpower.ml
 extraction/zpower.mli

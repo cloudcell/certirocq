@@ -257,6 +257,7 @@ Bits
 IEEE754_extra
 Archi
 Zbits
+Zaux
 Integers
 Floats
 AST
