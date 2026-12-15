@@ -7,6 +7,7 @@ Import ListNotations SigTNotations Wasm_int.
 
 
 Notation "'primInt' x" := (AstCommon.primInt ; x) (at level 0).
+Notation "'primFloat' x" := (AstCommon.primFloat ; x) (at level 0).
 
 (* Define convenience wrappers as notations to allow easy unfolding during proofs *)
 Notation uint63 := Uint63.int.

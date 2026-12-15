@@ -965,6 +965,9 @@ Proof. auto. Qed.
 Lemma length_serialise_num_i64 : forall v, length (serialise_num (VAL_int64 v)) = 8.
 Proof. auto. Qed.
 
+Lemma length_serialise_num_f64 : forall v, length (serialise_num (VAL_float64 v)) = 8.
+Proof. auto. Qed.
+
 Lemma and_1_odd : forall n,
   (-1 < Z.of_nat (N.to_nat (2 * n + 1)) < Wasm_int.Int32.modulus)%Z ->
   Wasm_int.Int32.iand (Wasm_int.Int32.repr (Z.of_N (2 * n + 1))) (Wasm_int.Int32.repr 1) = Wasm_int.Int32.one.

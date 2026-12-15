@@ -18,7 +18,10 @@ Set Printing Compact Contexts.
 
 From compcert Require Import
   Coqlib
-  lib.Integers common.Memory.
+  lib.Integers common.Memory lib.Floats.
+
+From Corelib Require Import Floats.PrimFloat Floats.FloatOps.
+From Flocq Require Import IEEE754.Binary.
 
 From CertiRocq Require Import
   LambdaANF.cps LambdaANF.eval LambdaANF.cps_util LambdaANF.List_util
@@ -317,7 +320,23 @@ Inductive repr_primitive_binary_operation : primop -> localidx -> localidx -> li
 
 | Rprim_diveucl : forall x y,
     repr_primitive_binary_operation PrimInt63diveucl x y
-      (diveucl_instrs glob_mem_ptr glob_tmp1 glob_tmp2 x y).
+      (diveucl_instrs glob_mem_ptr glob_tmp1 glob_tmp2 x y)
+
+| Rprim_fadd : forall x y,
+    repr_primitive_binary_operation PrimFloatadd x y
+      (apply_binop_and_store_f64 glob_mem_ptr BOF_add x y)
+
+| Rprim_fsub : forall x y,
+    repr_primitive_binary_operation PrimFloatsub x y
+      (apply_binop_and_store_f64 glob_mem_ptr BOF_sub x y)
+
+| Rprim_fmul : forall x y,
+    repr_primitive_binary_operation PrimFloatmul x y
+      (apply_binop_and_store_f64 glob_mem_ptr BOF_mul x y)
+
+| Rprim_fdiv : forall x y,
+    repr_primitive_binary_operation PrimFloatdiv x y
+      (apply_binop_and_store_f64 glob_mem_ptr BOF_div x y).
 
 Inductive repr_primitive_ternary_operation : primop -> localidx -> localidx -> localidx -> list basic_instruction -> Prop :=
 | Rprim_diveucl_21 : forall xh xl y,
@@ -808,6 +827,16 @@ Inductive repr_val_LambdaANF_Wasm : LambdaANF.cps.val -> store_record -> modulei
     smem sr inst = Some m ->
     load_i64 m addr = Some (VAL_int64 (Z_to_i64 (Uint63.to_Z n))) ->
     repr_val_LambdaANF_Wasm (Vprim (primInt n)) sr inst (Val_ptr addr)
+
+|  Rprim_f : forall f sr inst gmp m addr w,
+    sglob_val sr inst glob_mem_ptr = Some (VAL_num (VAL_int32 (N_to_i32 gmp))) ->
+    (-1 < Z.of_N gmp < Wasm_int.Int32.modulus)%Z ->
+    (addr+8 <= gmp)%N ->
+    (exists n, addr = 2 * n)%N ->
+    smem sr inst = Some m ->
+    load_i64 m addr = Some (VAL_int64 w) ->
+    B2SF (Float.of_bits w) = Prim2SF f ->
+    repr_val_LambdaANF_Wasm (Vprim (primFloat f)) sr inst (Val_ptr addr)
 
 with repr_val_constr_args_LambdaANF_Wasm : list LambdaANF.cps.val -> store_record -> moduleinst -> u32 -> Prop :=
      | Rnil_l: forall sr fr addr,

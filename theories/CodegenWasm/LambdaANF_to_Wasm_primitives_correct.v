@@ -5,6 +5,10 @@ From Stdlib Require Import
   EqdepFacts
   List Nnat Uint63.
 
+From compcert Require Import lib.Floats.
+From Corelib Require Import Floats.PrimFloat Floats.FloatOps Floats.FloatAxioms.
+From Flocq Require Import IEEE754.Binary IEEE754.Bits IEEE754.BinarySingleNaN IEEE754.PrimFloat.
+
 From CertiRocq Require Import
   LambdaANF.cps
   LambdaANF.cps_util
@@ -130,6 +134,14 @@ Definition apply_LambdaANF_primInt_operator op (vs : list cps.val) : option cps.
       | PrimInt63subcarryc => Some (LambdaANF_primInt_carry_fun Uint63.subcarryc x y)
       | PrimInt63mulc => Some (LambdaANF_primInt_prod_fun Uint63.mulc x y)
       | PrimInt63diveucl => Some (LambdaANF_primInt_prod_fun Uint63.diveucl x y)
+      | _ => None
+      end
+  | [ Vprim (primFloat x) ; Vprim (primFloat y) ] =>
+      match op with
+      | PrimFloatadd => Some (Vprim (primFloat (PrimFloat.add x y)))
+      | PrimFloatsub => Some (Vprim (primFloat (PrimFloat.sub x y)))
+      | PrimFloatmul => Some (Vprim (primFloat (PrimFloat.mul x y)))
+      | PrimFloatdiv => Some (Vprim (primFloat (PrimFloat.div x y)))
       | _ => None
       end
   | [ Vprim (primInt x) ; Vprim (primInt y) ; Vprim (primInt z) ] =>
@@ -1201,22 +1213,22 @@ Ltac dep_destruct_primint v p x :=
   try dependent destruction v; try discriminate;
   dependent destruction p; dependent destruction x; try discriminate.
 
-(* Arguments to primitive operations can only be primInts
-   (Eventually adapt for floats) *)
-Lemma apply_primop_only_defined_on_primInts :
+(* Arguments to primitive operations can only be primitive values
+   (primInts or primFloats) *)
+Lemma apply_primop_only_defined_on_prims :
   forall op vs v true_tag false_tag eq_tag lt_tag gt_tag c0_tag c1_tag pair_tag,
     apply_LambdaANF_primInt_operator true_tag false_tag eq_tag lt_tag gt_tag c0_tag c1_tag pair_tag op vs = Some v ->
     forall v',
-      List.In v' vs -> exists n, v' = Vprim (primInt n).
+      List.In v' vs -> exists p, v' = Vprim p.
 Proof.
   intros.
   unfold apply_LambdaANF_primInt_operator in H.
   destruct vs=>//. destruct vs, v0=>//; destruct p =>//; destruct x =>//.
-  destruct H0=>//. now exists p.
-  destruct vs, v1=>//; destruct p0 =>//; destruct x =>//.
-  destruct H0. now exists p. destruct H0. now exists p0. destruct H0.
-  destruct vs, v0=>//; destruct p1 =>//; destruct x =>//.
-  destruct H0. now exists p. destruct H0. now exists p0. destruct H0=>//. now exists p1.
+  destruct H0=>//. now eexists.
+  destruct vs, v1=>//; destruct p0 =>//; destruct p=>//.
+  destruct H0. now eexists. destruct H0. now eexists. destruct H0.
+  destruct vs, v0=>//; destruct p1 =>//; destruct p0=>//; destruct p=>//.
+  destruct H0. now eexists. destruct H0. now eexists. destruct H0=>//. now eexists.
 Qed.
 
 (* Well-formedness of the primitive function (and constructor) environment:
@@ -1915,6 +1927,54 @@ Proof with eassumption.
 Qed.
 
 
+Definition local_holds_address_to_f64 (sr : store_record) (fr : frame) (l : localidx) addr val (m : meminst) bs : Prop :=
+    lookup_N fr.(f_locs) l = Some (VAL_num (VAL_int32 addr))
+    /\ load m (N_of_uint i32m addr) 0%N (tnum_length T_f64) = Some bs
+    /\ wasm_deserialise bs T_f64 = (VAL_float64 val).
+
+Lemma simple_arith_binop_reduce_f64 : forall state sr1 sr2 sr3 fr1 gmpv mem1 mem2 lx ly addrx addry bsx bsy vx vy bop w l,
+  N.to_nat l < Datatypes.length (f_locs fr1) ->
+  local_holds_address_to_f64 sr1 fr1 lx addrx vx mem1 bsx ->
+  local_holds_address_to_f64 sr1 fr1 ly addry vy mem1 bsy ->
+  smem sr1 (f_inst fr1) = Some mem1 ->
+  sglob_val sr1 (f_inst fr1) glob_mem_ptr = Some (VAL_num (VAL_int32 (N_to_i32 gmpv))) ->
+  sr2 = upd_s_mem sr1 (set_nth mem2 (s_mems sr1) 0 mem2) ->
+  smem_store sr1 (f_inst fr1) (N_of_uint i32m (N_to_i32 gmpv)) 0%N
+    (VAL_float64 w) T_f64 = Some sr2 ->
+  app_binop (Binop_f bop) (VAL_float64 vx) (VAL_float64 vy) = Some (VAL_float64 w) ->
+  supdate_glob sr2 (f_inst fr1) glob_mem_ptr
+    (VAL_num (VAL_int32 (Int32.iadd (N_to_i32 gmpv) (nat_to_i32 8)))) = Some sr3 ->
+  reduce_trans
+    (state, sr1, fr1, map AI_basic (apply_binop_and_store_f64 glob_mem_ptr bop lx ly ++ [ BI_local_set l ]))
+    (state, sr3, {| f_locs := set_nth (VAL_num (VAL_int32 (N_to_i32 gmpv))) (f_locs fr1)
+                           (N.to_nat l) (VAL_num (VAL_int32 (N_to_i32 gmpv)));
+                       f_inst := f_inst fr1 |}, []).
+Proof with eassumption.
+  intros state1 sr1 sr2 sr3 fr1 gmpv mem1 mem2 lx ly addrx addry bsx bsy vx vy bop w l.
+  intros Hl [Hlocx [Hloadx Hdesx]] [Hlocy [Hloady Hdesy]] Hmem1' Hgmp1 Hsr2 Hstore1 Happ Hupd1.
+  simpl.
+  dostep_nary 0. apply r_global_get...
+  eapply rt_trans. apply app_trans_const=>//.
+  dostep_nary 0. apply r_local_get...
+  dostep_nary 1. eapply r_load_success...
+  rewrite Hdesx.
+  dostep_nary_eliml 0 1. apply r_local_get...
+  dostep_nary_eliml 1 1. apply r_load_success with (m:=mem1)...
+  rewrite Hdesy.
+  dostep_nary 2. apply r_simple. apply rs_binop_success; first done.
+    rewrite Happ=>//. apply rt_refl.
+  dostep_nary 2. apply r_store_success...
+  dostep_nary 0. apply r_global_get.
+    eapply update_memory_preserves_globals...
+  dostep_nary_eliml 0 1. apply r_global_get.
+    eapply update_memory_preserves_globals...
+  dostep_nary_eliml 2 1. apply r_simple. apply rs_binop_success=>//.
+  dostep_nary_eliml 1 1. apply r_global_set'...
+  apply rt_step. eapply r_local_set'=>//.
+  now apply /ssrnat.leP.
+Qed.
+
+
 Theorem primitive_operation_reduces_proof : forall pfs,
     prim_funs_env_wellformed cenv penv pfs ->
     primitive_operation_reduces cenv fenv nenv penv pfs.
@@ -1950,8 +2010,11 @@ Proof.
       unfold get_list in *.
       destruct (rho ! x) eqn:Hrho_x=>//.
       assert (Hin1 : List.In v0 vs) by (inv Hys_vs; now constructor).
-      destruct (apply_primop_only_defined_on_primInts _ vs v _ _ _ _ _ _ _ _ Hres v0 Hin1)
-            as [xp Hxp].
+      destruct (apply_primop_only_defined_on_prims _ vs v _ _ _ _ _ _ _ _ Hres v0 Hin1)
+            as [pr Hpr].
+      subst v0. destruct pr as [t xp]. destruct t;
+        try (exfalso; assert (vs = [Vprim (t; xp)]) by (inv Hys_vs; congruence);
+             subst vs; unfold apply_LambdaANF_primInt_operator in Hres; discriminate).
       exists xp.
       split; subst; auto.
       congruence. }
@@ -2833,10 +2896,10 @@ Proof.
       apply HlocsInBounds in Hrepr_x. lia.
       reflexivity. }
 
-    assert (exists n1 n2,
-               rho ! x = Some (Vprim (primInt n1))
-               /\ rho ! y = Some (Vprim (primInt n2))
-               /\ vs = [ Vprim (primInt n1) ; Vprim (primInt n2) ]
+    assert (exists pv1 pv2,
+               rho ! x = Some (Vprim pv1)
+               /\ rho ! y = Some (Vprim pv2)
+               /\ vs = [ Vprim pv1 ; Vprim pv2 ]
            ). {
       clear H3 H2.
       destruct Hpfs' as  [? [? [? [? [? [? [? [? [? [? [? [? [Hres _]]]]]]]]]]]]].
@@ -2845,15 +2908,15 @@ Proof.
       destruct (rho ! y) eqn:Hrho_y. 2: discriminate.
       assert (List.In v0 vs) by (inv Hys_vs; now constructor).
       assert (List.In v1 vs) by (inv Hys_vs; right; now constructor).
-      destruct (apply_primop_only_defined_on_primInts _ vs v _ _ _ _ _ _ _ _ Hres v0 H2) as [n1 Hn1].
-      destruct (apply_primop_only_defined_on_primInts _ vs v _ _ _ _ _ _ _ _ Hres v1 H3) as [n2 Hn2].
-      exists n1, n2.
+      destruct (apply_primop_only_defined_on_prims _ vs v _ _ _ _ _ _ _ _ Hres v0 H2) as [pv1 Hp1].
+      destruct (apply_primop_only_defined_on_prims _ vs v _ _ _ _ _ _ _ _ Hres v1 H3) as [pv2 Hp2].
+      exists pv1, pv2.
       split; subst; auto.
       split; subst; auto.
       congruence. }
-    destruct H4 as [n1 [n2 [Hrho_x [Hrho_y Hvs]]]].
+    destruct H4 as [pv1 [pv2 [Hrho_x [Hrho_y Hvs]]]].
     assert (exists wal1,
-               stored_in_locals (lenv:=lenv) nenv x wal1 f /\ repr_val_LambdaANF_Wasm cenv fenv nenv penv (Vprim ( primInt n1)) s (f_inst f) wal1). {
+               stored_in_locals (lenv:=lenv) nenv x wal1 f /\ repr_val_LambdaANF_Wasm cenv fenv nenv penv (Vprim pv1) s (f_inst f) wal1). {
       destruct HrelE as [_ [_ Hvars]].
       assert (occurs_free (Eprim x0 p [:: x ; y ] e) x) by now (constructor; constructor).
       assert (HfdsNone_x: find_def x fds = None). {
@@ -2866,12 +2929,12 @@ Proof.
       }
       have Hx := Hvars _ H4 HfdsNone_x. destruct Hx as [v1' [w1 [Hrho_x' [Hloc_x Hval_x]]]].
       exists w1; split; auto.
-      now replace v1' with (Vprim (primInt n1)) in Hval_x by now rewrite Hrho_x in Hrho_x'; inv Hrho_x'.
+      now replace v1' with (Vprim pv1) in Hval_x by now rewrite Hrho_x in Hrho_x'; inv Hrho_x'.
     }
     destruct H4 as [wal1 [Hloc_x Hval_x]].
     assert (exists wal2,
                stored_in_locals (lenv:=lenv) nenv y wal2 f
-            /\ repr_val_LambdaANF_Wasm cenv fenv nenv penv (Vprim (primInt n2)) s (f_inst f) wal2). {
+            /\ repr_val_LambdaANF_Wasm cenv fenv nenv penv (Vprim pv2) s (f_inst f) wal2). {
       destruct HrelE as [_ [_ Hvars]].
       assert (occurs_free (Eprim x0 p [:: x ; y ] e) y) by now (constructor; right; constructor).
       assert (HfdsNone_y: find_def y fds = None). {
@@ -2884,13 +2947,20 @@ Proof.
       }
       have Hy := Hvars _ H4 HfdsNone_y. destruct Hy as [v2' [w2 [Hrho_y' [Hloc_y Hval_y]]]].
       exists w2; split; auto.
-      now replace v2' with (Vprim (primInt n2)) in Hval_y by now rewrite Hrho_y in Hrho_y'; inv Hrho_y'.
+      now replace v2' with (Vprim pv2) in Hval_y by now rewrite Hrho_y in Hrho_y'; inv Hrho_y'.
     }
     destruct H4 as [wal2 [Hloc_y Hval_y]].
     destruct Hloc_x as [? [Htrans Hx']].
     assert (x1 = x'). { eapply repr_var_det; eassumption. } subst x1. clear Htrans.
     destruct Hloc_y as [? [Htrans Hy']].
     assert (x1 = y'). { eapply repr_var_det; eassumption. } subst x1. clear Htrans.
+    destruct Hpfs' as
+      [true_tag [false_tag [bool_tag [eq_tag [lt_tag [gt_tag [comp_tag [c0_tag [c1_tag [carry_tag [pair_tag [prod_tag [Hres [Htrue [Hfalse [Heq [Hlt [Hgt [Hc0 [Hc1 Hpair]]]]]]]]]]]]]]]]]]]].
+    rewrite Hvs in Hres.
+    unfold apply_LambdaANF_primInt_operator in Hres.
+    destruct pv1 as [t1 n1]; destruct pv2 as [t2 n2]; destruct t1; destruct t2;
+      try (exfalso; cbn in Hres; discriminate).
+    { (* primInt arguments *)
     assert (Hrv1: exists addr1, wal1 = Val_ptr addr1
                /\ load_i64 m addr1 = Some (VAL_int64 (Z_to_i64 (to_Z n1)))). {
       inv Hval_x. replace m with m0 by congruence. exists addr. split; auto.
@@ -2955,8 +3025,6 @@ Proof.
       apply app_trans_const; auto.
       now apply rt_refl.
     }
-    destruct Hpfs' as
-      [true_tag [false_tag [bool_tag [eq_tag [lt_tag [gt_tag [comp_tag [c0_tag [c1_tag [carry_tag [pair_tag [prod_tag [Hres [Htrue [Hfalse [Heq [Hlt [Hgt [Hc0 [Hc1 Hpair]]]]]]]]]]]]]]]]]]]].
     assert (Htrue_arr: get_ctor_arity cenv true_tag = Ret 0) by now unfold get_ctor_arity; rewrite Htrue.
     assert (Htrue_ord: get_ctor_ord cenv true_tag = Ret 1%N) by now unfold get_ctor_ord; rewrite Htrue.
     assert (Hfalse_arr: get_ctor_arity cenv false_tag = Ret 0) by now unfold get_ctor_arity; rewrite Hfalse.
@@ -2980,8 +3048,6 @@ Proof.
     assert (local_holds_address_to_i64 s f y' (N_to_i32 addr2) (Z_to_i64 φ (n2)%uint63) m b1) as Hlocaly.
     by unfold local_holds_address_to_i64; auto.
 
-    rewrite Hvs in Hres.
-    unfold apply_LambdaANF_primInt_operator in Hres.
     destruct op;
     ltac:(match goal with | [ H : None = Some _  |- _ ] => discriminate | _ => idtac end);
     unfold LambdaANF_primInt_arith_fun in Hres.
@@ -4226,9 +4292,15 @@ Proof.
       assert (Hin1 : List.In v0 vs) by (inv Hys_vs; now constructor).
       assert (Hin2 : List.In v1 vs) by (inv Hys_vs; right; now constructor).
       assert (Hin3 : List.In v2 vs) by (inv Hys_vs; right; right; now constructor).
-      destruct (apply_primop_only_defined_on_primInts _ vs v _ _ _ _ _ _ _ _ Hres v0 Hin1) as [n1 Hn1].
-      destruct (apply_primop_only_defined_on_primInts _ vs v _ _ _ _ _ _ _ _ Hres v1 Hin2) as [n2 Hn2].
-      destruct (apply_primop_only_defined_on_primInts _ vs v _ _ _ _ _ _ _ _ Hres v2 Hin3) as [n3 Hn3].
+      destruct (apply_primop_only_defined_on_prims _ vs v _ _ _ _ _ _ _ _ Hres v0 Hin1) as [p1 Hp1].
+      destruct (apply_primop_only_defined_on_prims _ vs v _ _ _ _ _ _ _ _ Hres v1 Hin2) as [p2 Hp2].
+      destruct (apply_primop_only_defined_on_prims _ vs v _ _ _ _ _ _ _ _ Hres v2 Hin3) as [p3 Hp3].
+      subst v0 v1 v2.
+      destruct p1 as [t1 n1]; destruct p2 as [t2 n2]; destruct p3 as [t3 n3];
+        destruct t1; destruct t2; destruct t3;
+        try (exfalso; assert (vs = [Vprim (t1; n1); Vprim (t2; n2); Vprim (t3; n3)])
+               by (inv Hys_vs; congruence);
+             subst vs; unfold apply_LambdaANF_primInt_operator in Hres; discriminate).
       exists n1, n2, n3.
       split; subst; auto.
       split; subst; auto.
