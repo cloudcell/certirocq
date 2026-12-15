@@ -21,7 +21,7 @@ From compcert Require Import
   lib.Integers common.Memory lib.Floats.
 
 From Corelib Require Import Floats.PrimFloat Floats.FloatOps.
-From Flocq Require Import IEEE754.Binary.
+From Flocq Require Import IEEE754.Binary IEEE754.BinarySingleNaN IEEE754.PrimFloat.
 
 From CertiRocq Require Import
   LambdaANF.cps LambdaANF.eval LambdaANF.cps_util LambdaANF.List_util
@@ -835,7 +835,7 @@ Inductive repr_val_LambdaANF_Wasm : LambdaANF.cps.val -> store_record -> modulei
     (exists n, addr = 2 * n)%N ->
     smem sr inst = Some m ->
     load_i64 m addr = Some (VAL_int64 w) ->
-    B2SF (Float.of_bits w) = Prim2SF f ->
+    Binary.B2SF 53 1024 (Float.of_bits (Integers.Int64.repr (Int64.unsigned w))) = Prim2SF f ->
     repr_val_LambdaANF_Wasm (Vprim (primFloat f)) sr inst (Val_ptr addr)
 
 with repr_val_constr_args_LambdaANF_Wasm : list LambdaANF.cps.val -> store_record -> moduleinst -> u32 -> Prop :=
@@ -857,6 +857,37 @@ with repr_val_constr_args_LambdaANF_Wasm : list LambdaANF.cps.val -> store_recor
         (* following constr args are also related *)
         repr_val_constr_args_LambdaANF_Wasm vs sr inst (4 + addr)%N ->
         repr_val_constr_args_LambdaANF_Wasm (v::vs) sr inst addr.
+
+Lemma B2SF_BSN2B : forall prec emax nan (x : BinarySingleNaN.binary_float prec emax),
+  Binary.B2SF prec emax (Binary.BSN2B prec emax nan x) = BinarySingleNaN.B2SF x.
+Proof. now intros prec emax nan [s|s| |s m e H]. Qed.
+
+(* The float literal stored by [translate_primitive_value] decodes under
+   [B2SF] to [Prim2SF] of the source float. *)
+Lemma B2SF_primFloat_literal : forall (f : PrimFloat.float),
+  Binary.B2SF 53 1024 (Float.of_bits (Integers.Int64.repr (Int64.unsigned
+      (Int64.repr (Integers.Int64.unsigned
+         (Float.to_bits (Binary.BSN2B 53%Z 1024%Z (Float.binop_nan Float.zero Float.zero)
+            (BinarySingleNaN.SF2B' (FloatOps.Prim2SF f))))))))) = FloatOps.Prim2SF f.
+Proof.
+  intros f.
+  rewrite Wasm_int.Int64.unsigned_repr.
+  2: { pose proof (Integers.Int64.unsigned_range
+         (Float.to_bits
+            (Binary.BSN2B (53%Z) (1024%Z) (Float.binop_nan Float.zero Float.zero)
+               (BinarySingleNaN.SF2B' (FloatOps.Prim2SF f))))) as Hr.
+       assert (Hmu : Wasm_int.Int64.max_unsigned = 18446744073709551615%Z)
+         by reflexivity.
+       assert (Hmo : Integers.Int64.modulus = 18446744073709551616%Z)
+         by reflexivity.
+       lia. }
+  rewrite Integers.Int64.repr_unsigned.
+  rewrite Float.of_to_bits.
+  rewrite B2SF_BSN2B.
+  rewrite <- (B2SF_Prim2B f) at 1 2.
+  rewrite BinarySingleNaN.SF2B'_B2SF.
+  reflexivity.
+Qed.
 
 Scheme repr_val_LambdaANF_Wasm_mut := Induction for repr_val_LambdaANF_Wasm Sort Prop
   with repr_val_constr_args_LambdaANF_Wasm_mut :=
@@ -973,6 +1004,10 @@ Proof.
     { econstructor; eauto.
       solve_eq gmp gmp1. lia.
       solve_eq m1 m2. rewrite <- H28. assumption. solve_eq gmp gmp1. lia. }
+    { econstructor; eauto. solve_eq gmp gmp1. lia. solve_eq m1 m2.
+      rewrite <- H28. eassumption.
+      assert (Hgg : N_to_i32 gmp = N_to_i32 gmp1) by congruence.
+      simpl_eq. lia. }
     { econstructor. }
     { solve_eq gmp gmp0. solve_eq gmp gmp1.
       econstructor; eauto; try lia.
@@ -987,6 +1022,11 @@ Proof.
   (* primitive value *)
   { econstructor; eauto. lia. solve_eq gmp gmp0. lia. solve_eq m m0.
     rewrite <- H8. assumption. solve_eq gmp gmp0. lia. }
+  (* primitive float *)
+  { econstructor; eauto. lia. solve_eq gmp gmp0. lia.
+    rewrite <- H8.
+    try congruence.
+    try (assert (N_to_i32 gmp = N_to_i32 gmp0) by congruence; simpl_eq; lia). }
 Qed.
 
 
@@ -1754,6 +1794,7 @@ Proof.
     unfold INV_num_functions_bounds in Hbound1.
     unfold max_num_functions, num_custom_funs in *. simpl_modulus. cbn. lia.
   - (* prim. value boxed *) cbn. lia.
+  - (* prim. float value boxed *) cbn. lia.
 Qed.
 
 Lemma extract_constr_arg : forall n vs v sr fr addr m,
@@ -5522,26 +5563,41 @@ Proof with eauto.
           split=>//.
           eapply val_relation_func_depends_on_funcs; eauto. }
 
-        assert (Hv_int: exists n, p = primInt n) by now destruct p; destruct x0.
-        destruct Hv_int as [n Hn].
-        assert (Hv0: v0 = Z_to_i64 (to_Z n)). {
-          rewrite Hn in H7. unfold translate_primitive_value in *.
-          now simpl in H7.
-        }
-
-        assert (Hvalue : repr_val_LambdaANF_Wasm (Vprim (primInt n)) s_before_IH (f_inst f_before_IH) (Val_ptr gmp)). {
-          apply Rprim_v with (gmp := (gmp + 8)%N) (m := m_after_store) (addr := gmp); auto; try lia.
-          { apply update_global_get_same with (sr:=s_prim). subst f_before_IH. assumption. }
-          { subst f_before_IH. assumption. }
-          { apply store_load_i64 in Hm_after_store; auto.
-            assert (wasm_deserialise (serialise_num (VAL_int64 v0)) T_i64 = VAL_int64 v0)
-                by now apply deserialise_serialise.
-
-            rewrite H0 in Hm_after_store.
-            replace (Wasm_int.N_of_uint i32m (N_to_i32 gmp)) with gmp in Hm_after_store.
-            rewrite <-Hv0. assumption.
-            cbn. rewrite Wasm_int.Int32.Z_mod_modulus_id; lia.
-          }
+        assert (Hvalue : repr_val_LambdaANF_Wasm (Vprim p) s_before_IH (f_inst f_before_IH) (Val_ptr gmp)). {
+          destruct p as [t pv]; destruct t; cbn in H7; inv H7.
+          - (* primInt *)
+            apply Rprim_v with (gmp := (gmp + 8)%N) (m := m_after_store) (addr := gmp); auto; try lia.
+            { apply update_global_get_same with (sr:=s_prim). subst f_before_IH. assumption. }
+            { subst f_before_IH. assumption. }
+            { apply store_load_i64 in Hm_after_store; auto.
+              match goal with
+              | H : load_i64 m_after_store gmp = Some (wasm_deserialise (serialise_num ?v) T_i64) |- _ =>
+                  let e := fresh "Hd" in
+                  assert (e : wasm_deserialise (serialise_num v) T_i64 = v)
+                    by now apply deserialise_serialise;
+                  rewrite e in H; clear e
+              end.
+              replace (Wasm_int.N_of_uint i32m (N_to_i32 gmp)) with gmp in Hm_after_store.
+              assumption.
+              cbn. rewrite Wasm_int.Int32.Z_mod_modulus_id; lia.
+            }
+          - (* primFloat *)
+            apply Rprim_f with (gmp := (gmp + 8)%N) (m := m_after_store) (addr := gmp); auto; try lia.
+            { apply update_global_get_same with (sr:=s_prim). subst f_before_IH. assumption. }
+            { subst f_before_IH. assumption. }
+            { apply store_load_i64 in Hm_after_store; auto.
+              match goal with
+              | H : load_i64 m_after_store gmp = Some (wasm_deserialise (serialise_num ?v) T_i64) |- _ =>
+                  let e := fresh "Hd" in
+                  assert (e : wasm_deserialise (serialise_num v) T_i64 = v)
+                    by now apply deserialise_serialise;
+                  rewrite e in H; clear e
+              end.
+              replace (Wasm_int.N_of_uint i32m (N_to_i32 gmp)) with gmp in Hm_after_store.
+              assumption.
+              cbn. rewrite Wasm_int.Int32.Z_mod_modulus_id; lia.
+            }
+            { apply B2SF_primFloat_literal. }
         }
 
         assert (HmemLengthBound: (Z.of_N (mem_length m) < Wasm_int.Int32.modulus)%Z). {
@@ -5585,7 +5641,7 @@ Proof with eauto.
             intros. destruct (var_dec x x1).
             { (* x = x1 *)
               subst x1. rewrite M.gss in H0. inv H0.
-              assert (~ subval_or_eq (Vfun rho' fds' f) (Vprim (primInt n))). { apply subval_or_eq_fun_not_prim. intros. congruence. }
+              assert (~ subval_or_eq (Vfun rho' fds' f) (Vprim p)). { apply subval_or_eq_fun_not_prim. intros. congruence. }
               contradiction.
             }
             { (* x <> x1 *) rewrite M.gso in H0; eauto. }
@@ -5599,8 +5655,8 @@ Proof with eauto.
           {
             intros. destruct (var_dec x x1).
             { (* x = x1 *)
-              subst x1. exists (Vprim (primInt n)), (Val_ptr gmp).
-              rewrite M.gss. split; auto. rewrite Hn; auto. split.
+              subst x1. exists (Vprim p), (Val_ptr gmp).
+              rewrite M.gss. split; auto. split.
               subst f_before_IH. exists x'. cbn. split. assumption.
               unfold lookup_N.
               erewrite set_nth_nth_error_same; eauto.

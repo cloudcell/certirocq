@@ -6,6 +6,8 @@ From Stdlib Require Import
   ZArith BinNat List Lia.
 
 From Corelib Require Import Floats.SpecFloat Floats.FloatOps.
+From compcert Require Import Floats.
+From Flocq.IEEE754 Require Import Binary BinarySingleNaN.
 
 From ExtLib Require Import Structures.Monad.
 
@@ -234,25 +236,13 @@ Fixpoint create_case_nested_if_chain (boxed : bool) (v : localidx) (es : list (N
 
 (* **** TRANSLATE PRIMITIVE VALUES **** *)
 
-(* IEEE-754 binary64 bit encoding of a normalized spec_float.
-   NaN is encoded as the canonical quiet NaN; the sign bit occupies bit 63. *)
-Definition sf64_bits (f : spec_float) : Z :=
-  match f with
-  | S754_nan => 9221120237041090560%Z (* 0x7FF8000000000000 *)
-  | S754_zero s => if s then 9223372036854775808%Z else 0%Z
-  | S754_infinity s => ((if s then 9223372036854775808 else 0) + 9214364837600034816)%Z
-  | S754_finite s m e =>
-      let sgn := if s then 9223372036854775808%Z else 0%Z in
-      let m' := Z.pos m in
-      if (4503599627370496 <=? m')%Z                    (* m >= 2^52: normal *)
-      then (sgn + Z.shiftl (e + 1075) 52 + (m' - 4503599627370496))%Z
-      else (sgn + m')%Z                                 (* subnormal: exponent field 0 *)
-  end.
-
 Definition translate_primitive_value (p : AstCommon.primitive_value) : error Wasm_int.Int64.int :=
   match projT1 p as tag return prim_value tag -> error Wasm_int.Int64.T with
   | AstCommon.primInt => fun i => Ret (Wasm_int.Int64.repr (Uint63.to_Z i))
-  | AstCommon.primFloat => fun f => Ret (Wasm_int.Int64.repr (sf64_bits (FloatOps.Prim2SF f)))
+  | AstCommon.primFloat => fun f => Ret (Wasm_int.Int64.repr (Integers.Int64.unsigned
+      (Float.to_bits
+         (Binary.BSN2B 53%Z 1024%Z (Float.binop_nan Float.zero Float.zero)
+            (BinarySingleNaN.SF2B' (FloatOps.Prim2SF f))))))
   | AstCommon.primString => fun f => Err "Extraction of strings to Wasm not yet supported"
   end (projT2 p).
 

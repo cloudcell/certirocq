@@ -1932,6 +1932,74 @@ Definition local_holds_address_to_f64 (sr : store_record) (fr : frame) (l : loca
     /\ load m (N_of_uint i32m addr) 0%N (tnum_length T_f64) = Some bs
     /\ wasm_deserialise bs T_f64 = (VAL_float64 val).
 
+(* Semantic bridges between the wasm f64 ops (compcert [Float] model) and the
+   SpecFloat model of [PrimFloat] ops.  The repr invariant for float prims is
+   stated up to [B2SF], so these lemmas are what lets a wasm [f64.add] result
+   justify the spec-level [SF64add]. *)
+
+Lemma B2SF_nan : forall prec emax (b : Binary.binary_float prec emax),
+  Binary.is_nan prec emax b = true -> Binary.B2SF prec emax b = SpecFloat.S754_nan.
+Proof. destruct b; intros H; try discriminate; reflexivity. Qed.
+
+Lemma B2SF_BSN2B : forall prec emax nan (x : BinarySingleNaN.binary_float prec emax),
+  Binary.B2SF prec emax (Binary.BSN2B prec emax nan x) = BinarySingleNaN.B2SF x.
+Proof. now intros prec emax nan [s|s| |s m e H]. Qed.
+
+Lemma B2SF_float_add : forall x y : binary64,
+  Binary.B2SF 53 1024 (Floats.Float.add x y) =
+    SpecFloat.SFadd 53 1024 (Binary.B2SF 53 1024 x) (Binary.B2SF 53 1024 y).
+Proof.
+  intros x y.
+  change (Floats.Float.add x y) with
+    (Binary.Bplus 53 1024 eq_refl eq_refl Floats.Float.binop_nan BinarySingleNaN.mode_NE x y).
+  unfold Binary.Bplus.
+  rewrite B2SF_BSN2B.
+  destruct x as [sx|sx|sx px Px|sx mx ex Bx];
+    destruct y as [sy|sy|sy py Py|sy my ey By]; cbn;
+    try reflexivity;
+    try (destruct sx; destruct sy; reflexivity).
+  symmetry. rewrite binary_normalize_equiv.
+  unfold BinarySingleNaN.Fplus_naive, cond_Zopp. reflexivity.
+Qed.
+
+Lemma B2SF_fadd : forall x y : binary64,
+  Binary.B2SF 53 1024 (Wasm_float.Float64.fadd x y) =
+    SpecFloat.SFadd 53 1024 (Binary.B2SF 53 1024 x) (Binary.B2SF 53 1024 y).
+Proof.
+  intros x y.
+  unfold Wasm_float.Float64.fadd.
+  destruct (Wasm_float.Float64.is_nan x || Wasm_float.Float64.is_nan y)%bool eqn:Hnan.
+  { cbn.
+    assert (Hnn: Binary.B2SF 53 1024 (Wasm_float.Float64.nans (x :: y :: nil)) = SpecFloat.S754_nan)
+      by (apply B2SF_nan; apply Wasm_float.Float64.nans_is_nan).
+    etransitivity. exact Hnn.
+    destruct (Wasm_float.Float64.is_nan x) eqn:Hnx;
+      destruct (Wasm_float.Float64.is_nan y) eqn:Hny;
+      try (cbn in Hnan; discriminate);
+      try (assert (Hxn: Binary.B2SF 53 1024 x = SpecFloat.S754_nan)
+             by (apply B2SF_nan; exact Hnx); rewrite Hxn; reflexivity);
+      try (assert (Hyn: Binary.B2SF 53 1024 y = SpecFloat.S754_nan)
+             by (apply B2SF_nan; exact Hny); rewrite Hyn;
+           destruct (Binary.B2SF 53 1024 x); reflexivity). }
+  destruct x as [sx|sx|sx px Px|sx mx ex Bx];
+    destruct y as [sy|sy|sy py Py|sy my ey By]; cbn in Hnan; try discriminate; cbn.
+  all: try reflexivity.
+  all: try (destruct sx; destruct sy; cbn; try reflexivity).
+  all: match goal with
+       | |- context [Wasm_float.Float64.eqb ?a ?b] =>
+           destruct (Wasm_float.Float64.eqbP a b) as [Heq|Hneq]; cbn
+       end.
+  all: try (assert (Hnn: Binary.B2SF 53 1024 (Wasm_float.Float64.nans nil) = SpecFloat.S754_nan)
+              by (apply B2SF_nan; apply Wasm_float.Float64.nans_is_nan); rewrite Hnn; reflexivity).
+  all: try (inversion Heq; subst;
+            try discriminate;
+            match goal with
+            | |- SpecFloat.S754_zero false = SpecFloat.binary_normalize _ _ ?m _ _ =>
+                rewrite Z.pos_sub_diag; reflexivity
+            end).
+  all: try (apply B2SF_float_add).
+Qed.
+
 Lemma simple_arith_binop_reduce_f64 : forall state sr1 sr2 sr3 fr1 gmpv mem1 mem2 lx ly addrx addry bsx bsy vx vy bop w l,
   N.to_nat l < Datatypes.length (f_locs fr1) ->
   local_holds_address_to_f64 sr1 fr1 lx addrx vx mem1 bsx ->
