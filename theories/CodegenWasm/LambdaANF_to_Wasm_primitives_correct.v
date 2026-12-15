@@ -1223,12 +1223,14 @@ Lemma apply_primop_only_defined_on_prims :
 Proof.
   intros.
   unfold apply_LambdaANF_primInt_operator in H.
-  destruct vs=>//. destruct vs, v0=>//; destruct p =>//; destruct x =>//.
-  destruct H0=>//. now eexists.
-  destruct vs, v1=>//; destruct p0 =>//; destruct p=>//.
-  destruct H0. now eexists. destruct H0. now eexists. destruct H0.
-  destruct vs, v0=>//; destruct p1 =>//; destruct p0=>//; destruct p=>//.
-  destruct H0. now eexists. destruct H0. now eexists. destruct H0=>//. now eexists.
+  destruct vs as [|v0 [|v1 [|v2 [|v3 vs]]]]=>//;
+    repeat (destruct H0 as [<-|H0]);
+    repeat match goal with
+    | x : AstCommon.primitive_value |- _ => destruct x=>//
+    | x : AstCommon.prim_tag |- _ => dependent destruction x=>//
+    | x : cps.val |- _ => destruct x=>//
+    end;
+    try solve [eexists; reflexivity].
 Qed.
 
 (* Well-formedness of the primitive function (and constructor) environment:
@@ -1951,7 +1953,7 @@ Lemma B2SF_float_add : forall x y : binary64,
 Proof.
   intros x y.
   change (Floats.Float.add x y) with
-    (Binary.Bplus 53 1024 eq_refl eq_refl Floats.Float.binop_nan BinarySingleNaN.mode_NE x y).
+    (Binary.Bplus 53%Z 1024%Z Logic.eq_refl Logic.eq_refl Floats.Float.binop_nan BinarySingleNaN.mode_NE x y).
   unfold Binary.Bplus.
   rewrite B2SF_BSN2B.
   destruct x as [sx|sx|sx px Px|sx mx ex Bx];
@@ -1959,7 +1961,59 @@ Proof.
     try reflexivity;
     try (destruct sx; destruct sy; reflexivity).
   symmetry. rewrite binary_normalize_equiv.
-  unfold BinarySingleNaN.Fplus_naive, cond_Zopp. reflexivity.
+  unfold BinarySingleNaN.Fplus_naive, SpecFloat.cond_Zopp. reflexivity.
+Qed.
+
+Lemma B2SF_float_sub : forall x y : f64,
+  Binary.B2SF 53 1024 (Floats.Float.sub x y) =
+    SpecFloat.SFsub 53 1024 (Binary.B2SF 53 1024 x) (Binary.B2SF 53 1024 y).
+Proof.
+  intros x y.
+  change (Floats.Float.sub x y) with
+    (Binary.Bminus 53%Z 1024%Z Logic.eq_refl Logic.eq_refl Floats.Float.binop_nan BinarySingleNaN.mode_NE x y).
+  unfold Binary.Bminus.
+  rewrite B2SF_BSN2B.
+  destruct x as [sx|sx|sx px Px|sx mx ex Bx];
+    destruct y as [sy|sy|sy py Py|sy my ey By]; cbn;
+    try reflexivity;
+    try (destruct sx; destruct sy; reflexivity).
+  symmetry. rewrite binary_normalize_equiv.
+  unfold Zminus. rewrite <- Flocq.Core.Zaux.cond_Zopp_negb. reflexivity.
+Qed.
+
+Lemma B2SF_float_mul : forall x y : f64,
+  Binary.B2SF 53 1024 (Floats.Float.mul x y) =
+    SpecFloat.SFmul 53 1024 (Binary.B2SF 53 1024 x) (Binary.B2SF 53 1024 y).
+Proof.
+  intros x y.
+  change (Floats.Float.mul x y) with
+    (Binary.Bmult 53%Z 1024%Z Logic.eq_refl Logic.eq_refl Floats.Float.binop_nan BinarySingleNaN.mode_NE x y).
+  unfold Binary.Bmult.
+  rewrite B2SF_BSN2B.
+  destruct x as [sx|sx|sx px Px|sx mx ex Bx];
+    destruct y as [sy|sy|sy py Py|sy my ey By]; cbn;
+    try reflexivity;
+    try (destruct sx; destruct sy; reflexivity).
+  rewrite B2SF_SF2B.
+  symmetry. apply binary_round_aux_equiv.
+Qed.
+
+Lemma B2SF_float_div : forall x y : f64,
+  Binary.B2SF 53 1024 (Floats.Float.div x y) =
+    SpecFloat.SFdiv 53 1024 (Binary.B2SF 53 1024 x) (Binary.B2SF 53 1024 y).
+Proof.
+  intros x y.
+  change (Floats.Float.div x y) with
+    (Binary.Bdiv 53%Z 1024%Z Logic.eq_refl Logic.eq_refl Floats.Float.binop_nan BinarySingleNaN.mode_NE x y).
+  unfold Binary.Bdiv.
+  rewrite B2SF_BSN2B.
+  destruct x as [sx|sx|sx px Px|sx mx ex Bx];
+    destruct y as [sy|sy|sy py Py|sy my ey By]; cbn;
+    try reflexivity;
+    try (destruct sx; destruct sy; reflexivity).
+  rewrite B2SF_SF2B.
+  destruct (SpecFloat.SFdiv_core_binary 53%Z 1024%Z (Z.pos mx) ex (Z.pos my) ey) as [[mz ez] lz].
+  symmetry. apply binary_round_aux_equiv.
 Qed.
 
 Lemma B2SF_fadd : forall x y : binary64,
@@ -1998,6 +2052,120 @@ Proof.
                 rewrite Z.pos_sub_diag; reflexivity
             end).
   all: try (apply B2SF_float_add).
+Qed.
+
+Lemma B2SF_fsub : forall x y : f64,
+  Binary.B2SF 53 1024 (Wasm_float.Float64.fsub x y) =
+    SpecFloat.SFsub 53 1024 (Binary.B2SF 53 1024 x) (Binary.B2SF 53 1024 y).
+Proof.
+  intros x y.
+  unfold Wasm_float.Float64.fsub.
+  destruct (Wasm_float.Float64.is_nan x || Wasm_float.Float64.is_nan y)%bool eqn:Hnan.
+  { cbn.
+    assert (Hnn: Binary.B2SF 53 1024 (Wasm_float.Float64.nans (x :: y :: nil)) = SpecFloat.S754_nan)
+      by (apply B2SF_nan; apply Wasm_float.Float64.nans_is_nan).
+    etransitivity. exact Hnn.
+    destruct (Wasm_float.Float64.is_nan x) eqn:Hnx;
+      destruct (Wasm_float.Float64.is_nan y) eqn:Hny;
+      try (cbn in Hnan; discriminate);
+      try (assert (Hxn: Binary.B2SF 53 1024 x = SpecFloat.S754_nan)
+             by (apply B2SF_nan; exact Hnx); rewrite Hxn; reflexivity);
+      try (assert (Hyn: Binary.B2SF 53 1024 y = SpecFloat.S754_nan)
+             by (apply B2SF_nan; exact Hny); rewrite Hyn;
+           destruct (Binary.B2SF 53 1024 x); reflexivity). }
+  destruct x as [sx|sx|sx px Px|sx mx ex Bx];
+    destruct y as [sy|sy|sy py Py|sy my ey By]; cbn in Hnan; try discriminate; cbn.
+  all: try reflexivity.
+  all: try (destruct sx; destruct sy; cbn; try reflexivity).
+  all: try (match goal with
+       | |- context [Wasm_float.Float64.eqb ?a ?b] =>
+           destruct (Wasm_float.Float64.eqbP a b) as [Heq|Hneq]; cbn
+       end).
+  all: try (assert (Hnn: Binary.B2SF 53 1024 (Wasm_float.Float64.nans nil) = SpecFloat.S754_nan)
+              by (apply B2SF_nan; apply Wasm_float.Float64.nans_is_nan); rewrite Hnn; reflexivity).
+  all: try (inversion Heq; subst;
+            try discriminate;
+            match goal with
+            | |- SpecFloat.S754_zero false = SpecFloat.binary_normalize _ _ ?m _ _ =>
+                rewrite Z.pos_sub_diag; reflexivity
+            end).
+  all: try (apply B2SF_float_sub).
+Qed.
+
+Lemma B2SF_fmul : forall x y : f64,
+  Binary.B2SF 53 1024 (Wasm_float.Float64.fmul x y) =
+    SpecFloat.SFmul 53 1024 (Binary.B2SF 53 1024 x) (Binary.B2SF 53 1024 y).
+Proof.
+  intros x y.
+  unfold Wasm_float.Float64.fmul.
+  destruct (Wasm_float.Float64.is_nan x || Wasm_float.Float64.is_nan y)%bool eqn:Hnan.
+  { cbn.
+    assert (Hnn: Binary.B2SF 53 1024 (Wasm_float.Float64.nans (x :: y :: nil)) = SpecFloat.S754_nan)
+      by (apply B2SF_nan; apply Wasm_float.Float64.nans_is_nan).
+    etransitivity. exact Hnn.
+    destruct (Wasm_float.Float64.is_nan x) eqn:Hnx;
+      destruct (Wasm_float.Float64.is_nan y) eqn:Hny;
+      try (cbn in Hnan; discriminate);
+      try (assert (Hxn: Binary.B2SF 53 1024 x = SpecFloat.S754_nan)
+             by (apply B2SF_nan; exact Hnx); rewrite Hxn; reflexivity);
+      try (assert (Hyn: Binary.B2SF 53 1024 y = SpecFloat.S754_nan)
+             by (apply B2SF_nan; exact Hny); rewrite Hyn;
+           destruct (Binary.B2SF 53 1024 x); reflexivity). }
+  destruct x as [sx|sx|sx px Px|sx mx ex Bx];
+    destruct y as [sy|sy|sy py Py|sy my ey By]; cbn in Hnan; try discriminate; cbn.
+  all: try reflexivity.
+  all: try (destruct sx; destruct sy; cbn; try reflexivity).
+  all: try (match goal with
+       | |- context [Wasm_float.Float64.eqb ?a ?b] =>
+           destruct (Wasm_float.Float64.eqbP a b) as [Heq|Hneq]; cbn
+       end).
+  all: try (assert (Hnn: Binary.B2SF 53 1024 (Wasm_float.Float64.nans nil) = SpecFloat.S754_nan)
+              by (apply B2SF_nan; apply Wasm_float.Float64.nans_is_nan); rewrite Hnn; reflexivity).
+  all: try (inversion Heq; subst;
+            try discriminate;
+            match goal with
+            | |- SpecFloat.S754_zero false = SpecFloat.binary_normalize _ _ ?m _ _ =>
+                rewrite Z.pos_sub_diag; reflexivity
+            end).
+  all: try (apply B2SF_float_mul).
+Qed.
+
+Lemma B2SF_fdiv : forall x y : f64,
+  Binary.B2SF 53 1024 (Wasm_float.Float64.fdiv x y) =
+    SpecFloat.SFdiv 53 1024 (Binary.B2SF 53 1024 x) (Binary.B2SF 53 1024 y).
+Proof.
+  intros x y.
+  unfold Wasm_float.Float64.fdiv.
+  destruct (Wasm_float.Float64.is_nan x || Wasm_float.Float64.is_nan y)%bool eqn:Hnan.
+  { cbn.
+    assert (Hnn: Binary.B2SF 53 1024 (Wasm_float.Float64.nans (x :: y :: nil)) = SpecFloat.S754_nan)
+      by (apply B2SF_nan; apply Wasm_float.Float64.nans_is_nan).
+    etransitivity. exact Hnn.
+    destruct (Wasm_float.Float64.is_nan x) eqn:Hnx;
+      destruct (Wasm_float.Float64.is_nan y) eqn:Hny;
+      try (cbn in Hnan; discriminate);
+      try (assert (Hxn: Binary.B2SF 53 1024 x = SpecFloat.S754_nan)
+             by (apply B2SF_nan; exact Hnx); rewrite Hxn; reflexivity);
+      try (assert (Hyn: Binary.B2SF 53 1024 y = SpecFloat.S754_nan)
+             by (apply B2SF_nan; exact Hny); rewrite Hyn;
+           destruct (Binary.B2SF 53 1024 x); reflexivity). }
+  destruct x as [sx|sx|sx px Px|sx mx ex Bx];
+    destruct y as [sy|sy|sy py Py|sy my ey By]; cbn in Hnan; try discriminate; cbn.
+  all: try reflexivity.
+  all: try (destruct sx; destruct sy; cbn; try reflexivity).
+  all: try (match goal with
+       | |- context [Wasm_float.Float64.eqb ?a ?b] =>
+           destruct (Wasm_float.Float64.eqbP a b) as [Heq|Hneq]; cbn
+       end).
+  all: try (assert (Hnn: Binary.B2SF 53 1024 (Wasm_float.Float64.nans nil) = SpecFloat.S754_nan)
+              by (apply B2SF_nan; apply Wasm_float.Float64.nans_is_nan); rewrite Hnn; reflexivity).
+  all: try (inversion Heq; subst;
+            try discriminate;
+            match goal with
+            | |- SpecFloat.S754_zero false = SpecFloat.binary_normalize _ _ ?m _ _ =>
+                rewrite Z.pos_sub_diag; reflexivity
+            end).
+  all: try (apply B2SF_float_div).
 Qed.
 
 Lemma simple_arith_binop_reduce_f64 : forall state sr1 sr2 sr3 fr1 gmpv mem1 mem2 lx ly addrx addry bsx bsy vx vy bop w l,
@@ -2080,12 +2248,19 @@ Proof.
       assert (Hin1 : List.In v0 vs) by (inv Hys_vs; now constructor).
       destruct (apply_primop_only_defined_on_prims _ vs v _ _ _ _ _ _ _ _ Hres v0 Hin1)
             as [pr Hpr].
-      subst v0. destruct pr as [t xp]. destruct t;
-        try (exfalso; assert (vs = [Vprim (t; xp)]) by (inv Hys_vs; congruence);
-             subst vs; unfold apply_LambdaANF_primInt_operator in Hres; discriminate).
-      exists xp.
-      split; subst; auto.
-      congruence. }
+      subst v0. destruct pr as [t xp]. destruct t.
+      { exists xp.
+        split; subst; auto.
+        inv Hys_vs; congruence. }
+      { exfalso.
+        assert (vs = [Vprim (AstCommon.primFloat; xp)]) as Hvst.
+        { inv Hys_vs. reflexivity. }
+        subst vs. unfold apply_LambdaANF_primInt_operator in Hres.
+        discriminate. }
+      { exfalso.
+        assert (vs = [Vprim (AstCommon.primString; xp)]) as Hvst by (inv Hys_vs; reflexivity).
+        subst vs. unfold apply_LambdaANF_primInt_operator in Hres.
+        discriminate. } }
     destruct H as [xp [Hrho_x Hvs]].
     assert (exists walx,
         stored_in_locals (lenv:=lenv) nenv x walx f
@@ -2963,6 +3138,323 @@ Proof.
       apply /ssrnat.leP.
       apply HlocsInBounds in Hrepr_x. lia.
       reflexivity. }
+
+    assert (forall w,
+             exists mem, store m (Wasm_int.N_of_uint i32m (N_to_i32 gmp_v)) 0%N
+                           (serialise_num (VAL_float64 w))
+                           8 = Some mem) as Htestf. {
+      intros.
+      apply notNone_Some, enough_space_to_store. cbn.
+      rewrite length_serialise_num_f64. cbn.
+      rewrite Wasm_int.Int32.Z_mod_modulus_id; lia. }
+
+    assert (forall (fres : PrimFloat.float) (w64 : f64), Binary.B2SF 53 1024 w64 = Prim2SF fres ->
+             exists s' s_final fr m' wal,
+               wal = Val_ptr gmp_v
+                 /\ s' = upd_s_mem s (set_nth m' s.(s_mems) 0 m')
+                 /\ smem_store s (f_inst f) (Wasm_int.N_of_uint i32m (N_to_i32 gmp_v)) 0%N
+                      (VAL_float64 w64) T_f64 = Some s'
+                 /\ fr ={| f_locs := set_nth (VAL_num (VAL_int32 (wasm_value_to_i32 wal))) (f_locs f) (N.to_nat x0') (VAL_num (VAL_int32 (wasm_value_to_i32 wal)))
+                        ; f_inst := f_inst f
+                        |}
+                 /\ smem s' (f_inst fr) = Some m'
+                 /\ reduce_trans (state, s', f, map AI_basic [ BI_global_get glob_mem_ptr
+                                                               ; BI_global_get glob_mem_ptr
+                                                               ; BI_const_num (nat_to_value 8)
+                                                               ; BI_binop T_i32 (Binop_i BOI_add)
+                                                               ; BI_global_set glob_mem_ptr
+                                                               ; BI_local_set x0'
+                      ])
+                      (state, s_final, fr, [::])
+
+                 /\ INV fenv nenv s' fr
+                 /\ supdate_glob s' (f_inst f) glob_mem_ptr
+                      (VAL_num (VAL_int32 (Wasm_int.Int32.iadd (N_to_i32 gmp_v) (nat_to_i32 8)))) = Some s_final
+                 /\ INV fenv nenv s_final fr
+                 /\ f_inst f = f_inst fr
+                 /\ s_funcs s = s_funcs s_final
+                 /\ min_available_memory s_final (f_inst f) mem
+                 /\ rel_env_LambdaANF_Wasm (lenv:=lenv) cenv fenv nenv penv e (M.set x0 (Vprim (primFloat fres)) rho) s_final fr fds
+                 /\ (forall (wal : wasm_value) (v : val),
+                        repr_val_LambdaANF_Wasm cenv fenv nenv penv v s (f_inst f) wal -> repr_val_LambdaANF_Wasm cenv fenv nenv penv v s_final (f_inst fr) wal)
+                 /\ (exists wal,
+                        fr ={| f_locs := set_nth (VAL_num (VAL_int32 (wasm_value_to_i32 wal))) (f_locs f) (N.to_nat x0') (VAL_num (VAL_int32 (wasm_value_to_i32 wal)))
+                            ; f_inst := f_inst f |}
+                        /\ repr_val_LambdaANF_Wasm cenv fenv nenv penv (Vprim (primFloat fres)) s_final (f_inst fr) wal)) as H2f. {
+      intros fres w64 Hb2sf.
+      destruct (Htestf w64) as [m' Hm'].
+      remember (upd_s_mem s (set_nth m' s.(s_mems) 0 m')) as s'.
+      exists s'.
+      assert (Hm'': smem_store s (f_inst f) (Wasm_int.N_of_uint i32m (N_to_i32 gmp_v)) 0%N
+                      (VAL_float64 w64) T_f64 = Some s'). {
+        unfold smem_store. rewrite Hmem1. cbn. subst s'.
+        unfold smem in Hmem2. rewrite Hmem1 in Hmem2. destruct (s_mems s)=>//.
+        injection Hmem2 as ->. now rewrite Hm'. }
+      assert (Hinv' : INV fenv nenv s' f). {
+        subst.
+        assert (mem_length m = mem_length m'). {
+          apply store_length in Hm'. congruence. }
+        assert (m.(meminst_type).(lim_max) = m'.(meminst_type).(lim_max)). {
+          apply store_lim_max in Hm'. congruence. }
+        eapply update_mem_preserves_INV; auto. apply Hinv. eassumption. match goal with | [ Hmleq : mem_length m = mem_length m' |- _ ] => erewrite <- Hmleq; lia end.
+        congruence. exists (mem_size m); split; auto. unfold mem_size. congruence. }
+      have I := Hinv'. destruct I as [_ [_ [_ [Hgmp_w' [_ [Hglob_mut [Hlinmem' [Hgmp' [_ [_ [_ [_ [_ [Hgmp_mult_two]]]]]]]]]]]]]].
+      destruct Hlinmem' as [Hmem1' [m'' [Hmem2' [size' [Hmem3' [Hmem4' Hmem5']]]]]].
+      destruct (Hgmp_w' (VAL_int32 (Wasm_int.Int32.iadd (N_to_i32 gmp_v) (nat_to_i32 8)))) as [s_final Hupd_glob].
+      assert (smem s' (f_inst f) = Some m'). {
+        subst s'. unfold smem, lookup_N. cbn.
+        rewrite Hmem1'. apply set_nth_nth_error_same with (e:=m).
+        unfold smem in Hmem2. rewrite Hmem1 in Hmem2.
+        destruct (s_mems s)=>//. }
+      assert (m' = m'') by congruence. subst m''.
+      assert (HgmpBound': (gmp_v + 8 + 8 < mem_length m')%N). {
+        assert (mem_length m = mem_length m') by
+          now apply store_length in Hm'.
+        replace (mem_length m') with (mem_length m).
+        now unfold page_size in *. }
+      remember {| f_locs := set_nth (VAL_num (N_to_value gmp_v)) (f_locs f) (N.to_nat x0') (VAL_num (N_to_value gmp_v))
+               ; f_inst := f_inst f
+               |} as fr.
+      assert (Hinv'': INV fenv nenv s' fr). {
+        now apply update_local_preserves_INV with (f:=f) (x':=N.to_nat x0') (v:=N_to_i32 gmp_v).
+      }
+      assert (Hsglobval_s':sglob_val s' (f_inst f) glob_mem_ptr = Some (VAL_num (VAL_int32 (N_to_i32 gmp_v)))) by
+        now apply (update_memory_preserves_globals s f) with m'.
+      assert (Hgmp_w'' : INV_glob_mem_ptr_writable s' f) by now destruct Hinv'.
+      assert (Z.of_N (gmp_v + 8)%N < Wasm_int.Int32.modulus)%Z as HgmpModulus by now
+          apply mem_length_upper_bound in Hmem5; simpl_modulus; cbn in Hmem5 |- *.
+      assert (HfsEq: s_funcs s = s_funcs s') by now subst.
+      assert (HfsEq': s_funcs s' = s_funcs s_final) by now apply update_global_preserves_funcs in Hupd_glob.
+      assert (HfsEq'': s_funcs s = s_funcs s_final) by now subst.
+      assert (HgmpBound'': (-1 < Z.of_N (gmp_v + 8) < Wasm_int.Int32.modulus)%Z). {
+        apply mem_length_upper_bound in Hmem5. simpl_modulus_in Hmem5. cbn in Hmem5.
+        simpl_modulus. cbn. lia.
+      }
+
+      assert (HenoughM'': (gmp_v + 52 < mem_length m')%N). {
+        assert (mem_length m = mem_length m') by
+          now apply store_length in Hm'.
+        replace (mem_length m') with (mem_length m). lia. }
+
+      assert (Hinv_final : INV fenv nenv s_final fr). {
+        eapply update_global_preserves_INV with (sr:=s') (i:=glob_mem_ptr) (num:=(VAL_int32 (N_to_i32 (gmp_v + 8)))); eauto.
+        left. split. apply gmp_i32_glob; auto. now cbn. discriminate.
+        now subst fr.
+        move => _. intros.
+        destruct Hgmp_mult_two with (gmp_v:=gmp_v) (m:=m') as [n0' Hn0]. assumption.
+        now subst s'.
+        lia.
+        destruct H6 as [Heqn0 Hboundn0].
+        replace n with (gmp_v + 8)%N. lia.
+        inv Heqn0.
+        simpl_eq. lia.
+        move => _. intros.
+        destruct Hgmp_mult_two with (gmp_v:=gmp_v) (m:=m') as [n0' Hn0]. assumption.
+        now subst s'.
+        lia.
+        destruct H6 as [Heqn0 Hboundn0].
+        replace n with (gmp_v + 8)%N.
+        exists (n0' + 4)%N; lia.
+        inv Heqn0.
+        simpl_eq. lia.
+        unfold Wasm_int.Int32.iadd, Wasm_int.Int32.add in Hupd_glob.
+        rewrite Heqfr. cbn in Hupd_glob |- *.
+        rewrite Wasm_int.Int32.Z_mod_modulus_id in Hupd_glob; last lia.
+        unfold N_to_i32.
+        now replace (Z.of_N gmp_v + 8)%Z with (Z.of_N (gmp_v + 8))%Z in Hupd_glob by lia.
+      }
+
+      destruct (Hgmp_w' (VAL_int32 (Int32.repr (Z.of_N (gmp_v + 8)%N)))) as [sr' Hglob_sr'].
+
+      assert (Hinv_sr' : INV fenv nenv sr' fr). {
+        eapply update_global_preserves_INV with (sr:=s') (i:=glob_mem_ptr) (num:=(VAL_int32 (N_to_i32 (gmp_v+8)))); eauto.
+        left. split. apply gmp_i32_glob; auto. reflexivity. discriminate.
+        now subst fr.
+        move => _.
+        intros n0 [Heqn0 Hboundn0].
+        replace n0 with (gmp_v + 8)%N. lia.
+        inversion Heqn0.
+        simpl_eq. lia.
+        move => _.
+        destruct Hgmp_mult_two with (gmp_v:=gmp_v) (m:=m') as [n0' Hn0]; auto.
+        intros n0 [Heqn0 Hboundn0].
+        replace n0 with (gmp_v + 8)%N.
+        exists (n0' + 4)%N. lia.
+        inversion Heqn0.
+        simpl_eq. lia.
+        now subst fr.
+      }
+
+      assert (Hrepr_val : repr_val_LambdaANF_Wasm cenv fenv nenv penv  (Vprim (primFloat fres)) sr' (f_inst fr) (Val_ptr gmp_v)). {
+        eapply Rprim_f with (gmp:=(gmp_v+8)%N) (m:=m') (w:=Wasm_int.Int64.repr (Memdata.decode_int (serialise_num (VAL_float64 w64)))).
+        subst fr. eapply update_global_get_same. eassumption.
+        lia. lia.
+        destruct Hgmp_mult_two with (gmp_v:=gmp_v) (m:=m') as [n0 Hn0].
+        assumption. assumption. lia. exists n0. lia.
+        replace (smem sr' (f_inst fr)) with (smem s' (f_inst fr)) by now subst fr; eapply update_global_preserves_memory.
+        now subst fr.
+        { (* the i64 load reads back the stored f64 bytes *)
+          assert ((wasm_deserialise (serialise_num (VAL_float64 w64)) T_i64) = VAL_int64 (Wasm_int.Int64.repr (Memdata.decode_int (serialise_num (VAL_float64 w64))))) as Hdes by reflexivity.
+          rewrite -Hdes.
+          apply (store_load_i64 m m' gmp_v (serialise_num (VAL_float64 w64))).
+          now rewrite length_serialise_num_f64.
+          assert (Wasm_int.N_of_uint i32m (N_to_i32 gmp_v) = gmp_v) as HgmpEq. {
+            cbn. rewrite Wasm_int.Int32.Z_mod_modulus_id; lia. }
+          rewrite -HgmpEq.
+          apply Hm'. }
+        { (* B2SF of the stored bits *)
+          assert (Hbound : (-1 < Memdata.decode_int (serialise_num (VAL_float64 w64)) < Wasm_int.Int64.modulus)%Z). {
+            unfold serialise_num, serialise_f64.
+            rewrite Memdata.decode_encode_int.
+            assert (Htwo: (0 < two_p (Z.of_nat 8 * 8))%Z) by now vm_compute.
+            destruct (Z.mod_pos_bound (Integers.Int64.unsigned (Wasm_float.FloatSize64.to_bits w64)) (two_p (Z.of_nat 8 * 8)) Htwo) as [Hl Hr].
+            split. lia.
+            unfold Wasm_int.Int64.modulus, Zpower.two_power_nat. exact Hr. }
+          unfold Wasm_int.Int64.unsigned, Wasm_int.Int64.repr.
+          cbn [Wasm_int.Int64.intval].
+          rewrite Wasm_int.Int64.Z_mod_modulus_id; [|exact Hbound].
+          unfold serialise_num, serialise_f64.
+          rewrite Memdata.decode_encode_int_8.
+          rewrite Float.of_to_bits. exact Hb2sf. }
+      }
+      assert (HvalsPreserved : forall (wal : wasm_value) (v : val),
+                 repr_val_LambdaANF_Wasm cenv fenv nenv penv v s (f_inst f) wal -> repr_val_LambdaANF_Wasm cenv fenv nenv penv v sr' (f_inst fr) wal). {
+        intros.
+        apply val_relation_depends_on_mem_smaller_than_gmp_and_funcs with (sr:=s) (m:=m) (m':=m') (gmp:=gmp_v) (gmp':=(gmp_v + 8)%N); auto.
+        replace (s_funcs s) with (s_funcs s') by auto.
+        now apply update_global_preserves_funcs in Hglob_sr'.
+        now subst fr.
+        replace (smem sr' (f_inst fr)) with (smem s' (f_inst fr)) by now subst fr; eapply update_global_preserves_memory.
+        now subst fr.
+        now subst fr.
+        { simpl_modulus. cbn. simpl_modulus_in H1. cbn in H1. simpl_modulus_in HgmpBound.
+          apply mem_length_upper_bound in Hmem5.
+          unfold page_size, max_mem_pages in *. lia. }
+        apply update_global_get_same with (sr:=s').
+        now subst fr.
+        { simpl_modulus. cbn.
+          subst size'.
+          apply mem_length_upper_bound in Hmem5'.
+          unfold page_size, max_mem_pages in *.
+          lia. }
+        lia.
+        { intros.
+          assert (Hex: exists v, load_i32 m a = Some v). {
+            apply enough_space_to_load. subst.
+            simpl_modulus_in HenoughM'.
+            apply store_length in Hm'. lia. }
+          destruct Hex as [v' Hv'].
+          rewrite Hv'.
+          symmetry.
+          apply (load_store_load_i32' m m' a (Wasm_int.N_of_uint i32m (N_to_i32 gmp_v)) v' (serialise_num (VAL_float64 w64))); auto.
+          cbn. rewrite Wasm_int.Int32.Z_mod_modulus_id; lia. }
+        { intros a Ha.
+          assert (Hex: exists v, load_i64 m a = Some v). {
+            apply enough_space_to_load_i64. lia. }
+          destruct Hex as [v' Hv'].
+          rewrite Hv'. symmetry.
+          apply (load_store_load_i64' m m' a (Wasm_int.N_of_uint i32m (N_to_i32 gmp_v)) v' (serialise_num (VAL_float64 w64))); auto.
+          cbn. rewrite Wasm_int.Int32.Z_mod_modulus_id; lia.
+        }
+        now subst fr. }
+      assert (HrelE' : rel_env_LambdaANF_Wasm (lenv:=lenv) cenv fenv nenv penv e (M.set x0 (Vprim (primFloat fres)) rho) sr' fr fds). {
+        have Hl := HlocsInBounds _ _ Hrepr_x.
+        apply nth_error_Some in Hl.
+        apply notNone_Some in Hl. destruct Hl as [? Hlx].
+        unfold rel_env_LambdaANF_Wasm.
+        destruct HrelE as [Hfun1 [Hfun2 Hvar]].
+        split.
+        { (* funs1 *)
+          intros ????? Hrho Hv'.
+          destruct (var_dec x0 x2).
+          - (* x = x1 *)
+            subst x2. rewrite M.gss in Hrho. inv Hrho.
+            assert (~ subval_or_eq (Vfun rho' fds' f0) (Vprim (primFloat fres))).
+            { now apply subval_or_eq_fun_not_prim. }
+            contradiction.
+          - (* x <> x1 *)
+            now rewrite M.gso in Hrho; eauto.
+        } split.
+        { intros ? Hnfd. apply Hfun2 in Hnfd.
+          destruct Hnfd as [i' [Htrans Hval]].
+          exists i'. split. assumption.
+          apply val_relation_func_depends_on_funcs with (s:=s); auto.
+          replace (s_funcs s) with (s_funcs s') by auto.
+          now apply update_global_preserves_funcs in Hglob_sr'.
+          now subst fr.
+        }
+        intros. destruct (var_dec x0 x2).
+        { (* x = x1 *)
+          subst x2. exists (Vprim (primFloat fres)), (Val_ptr gmp_v).
+          rewrite M.gss. split; auto.
+          split.
+          exists x0'. cbn. split. assumption.
+          unfold lookup_N; cbn; auto.
+          subst fr. cbn. erewrite set_nth_nth_error_same; eauto.
+          now subst fr.
+        }
+        { (* x <> x1 *)
+          assert (Hocc : occurs_free (Eprim x0 p [:: x ; y] e) x2)
+              by now apply Free_Eprim2.
+          have H' := Hvar _ Hocc ltac:(assumption).
+          destruct H' as [val' [wal' [Hrho [Hloc Hval]]]].
+          exists val', wal'. split.
+          rewrite M.gso; auto. split.
+          destruct Hloc as [i' [Hl1 Hl2]].
+          unfold stored_in_locals. exists i'. split; auto.
+          subst fr. unfold lookup_N.
+          rewrite set_nth_nth_error_other; auto.
+
+          intro. assert (x0' = i') by lia. subst x0'.
+          have Hcontra := repr_var_inj _ _ _ _ HlenvInjective Hl1 Hrepr_x.
+          contradiction.
+
+          apply nth_error_Some. congruence.
+          now apply HvalsPreserved.
+        }
+      }
+      exists sr', fr, m', (Val_ptr gmp_v).
+      try repeat (split; auto). all: subst fr; auto.
+      assert (sglob_val s' (f_inst f) glob_mem_ptr =
+                Some (VAL_num (VAL_int32 (N_to_i32 gmp_v)))) by now subst s'.
+      separate_instr.
+      dostep_nary 0. eapply r_global_get.
+      eassumption.
+      eapply rt_trans with (y:=(state, sr', f, ?[e1] ++ ?[e2])).
+      eapply app_trans_const; auto.
+      dostep_nary 0. apply r_global_get; eassumption.
+      dostep_nary 2. constructor; apply rs_binop_success; reflexivity.
+      cbn; unfold Wasm_int.Int32.iadd, Wasm_int.Int32.add; cbn.
+      rewrite Wasm_int.Int32.Z_mod_modulus_id. 2: lia.
+      dostep_nary 1. rewrite N2Z.inj_add in Hglob_sr'. eapply r_global_set'; eauto.
+      cbn; apply rt_refl.
+      cbn. dostep_nary' 1. eapply r_local_set' with (f':={|f_locs := set_nth (VAL_num (N_to_value gmp_v)) (f_locs f) (N.to_nat x0') (VAL_num (N_to_value gmp_v)); f_inst := f_inst f|}). reflexivity.
+      apply /ssrnat.leP.
+      apply HlocsInBounds in Hrepr_x. lia.
+      reflexivity.
+      now apply rt_refl.
+      cbn; unfold Wasm_int.Int32.iadd, Wasm_int.Int32.add; cbn.
+      rewrite Wasm_int.Int32.Z_mod_modulus_id; [|lia].
+      unfold N_to_i32 in Hglob_sr'.
+      replace 8%Z with (Z.of_N 8) by now cbn.
+      rewrite -N2Z.inj_add.
+      assumption.
+      replace (s_funcs s) with (s_funcs s') by auto.
+      now apply update_global_preserves_funcs in Hglob_sr'.
+
+      (* minimum mem *)
+      intros ?????.
+      assert (m0 = m'). { apply update_global_preserves_memory in Hglob_sr'. now solve_eq m0 m'. }
+      subst m0.
+      assert (gmp = gmp_v + 8)%N. {
+        apply update_global_get_same in Hglob_sr'.
+        match goal with | [ Hsg : sglob_val _ _ glob_mem_ptr = Some _ |- _ ] =>
+          rewrite Hglob_sr' in Hsg; inv Hsg end.
+        now simpl_eq. } subst gmp.
+      apply store_length in Hm'. lia.
+
+      exists (Val_ptr gmp_v).
+      split; auto. }
 
     assert (exists pv1 pv2,
                rho ! x = Some (Vprim pv1)
@@ -4258,7 +4750,7 @@ Proof.
           dostep_nary 1. constructor. apply rs_testop_i64.
           destruct (Z.eq_dec (to_Z n1) (to_Z 0)) as [Hn1eq0 | Hn1eq0].
           {
-            assert (to_Z (fst (diveucl n1 n2)) = 0%Z /\ to_Z (snd (diveucl n1 n2)) = 0%Z). { rewrite diveucl_def_spec. unfold diveucl_def. rewrite div_spec. rewrite mod_spec. rewrite Hn1eq0. unfold Z.div, Z.div_eucl. split; reflexivity. }
+            assert (to_Z (fst (diveucl n1 n2)) = 0%Z /\ to_Z (snd (diveucl n1 n2)) = 0%Z). { rewrite diveucl_def_spec. unfold diveucl_def. rewrite Uint63.div_spec. rewrite mod_spec. rewrite Hn1eq0. unfold Z.div, Z.div_eucl. split; reflexivity. }
             destruct H7 as [Hfst0 Hsnd0].
             dostep_nary 1. constructor. apply rs_if_true. unfold wasm_bool.
             replace Int64.zero with (Int64.repr (to_Z 0)) by now cbn.
@@ -4343,6 +4835,103 @@ Proof.
            lia.
          }
         now exists (Val_ptr (gmp_v + 16)%N). } }
+    { (* primFloat arguments *)
+      assert (Hrv1: exists addr1 w1, wal1 = Val_ptr addr1
+                 /\ load_i64 m addr1 = Some (VAL_int64 w1)
+                 /\ Binary.B2SF 53 1024 (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) = Prim2SF n1). {
+        inv Hval_x. replace m with m0 by congruence. exists addr, w. split; auto. split; auto.
+        remember (primFloat f0) as p1; remember (primFloat n1) as p2.
+        match goal with
+        | [ Heq : Vprim p1 = Vprim p2 |- _ ] => inversion Heq; subst p1 p2
+        end.
+        match goal with
+        | [ Heq : existT _ _ _ = existT _ _ _ |- _ ] =>
+            apply Classical_Prop.EqdepTheory.inj_pair2 in Heq; subst
+        end.
+        assumption. }
+      destruct Hrv1 as [addr1 [w1 [Hwal1 [Hload1 Hb2sf1]]]]. subst wal1.
+      assert (Hrv2: exists addr2 w2, wal2 = Val_ptr addr2
+                 /\ load_i64 m addr2 = Some (VAL_int64 w2)
+                 /\ Binary.B2SF 53 1024 (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2))) = Prim2SF n2). {
+        inv Hval_y. replace m with m0 by congruence. exists addr, w. split; auto. split; auto.
+        remember (primFloat f0) as p1; remember (primFloat n2) as p2.
+        match goal with
+        | [ Heq : Vprim p1 = Vprim p2 |- _ ] => inversion Heq; subst p1 p2
+        end.
+        match goal with
+        | [ Heq : existT _ _ _ = existT _ _ _ |- _ ] =>
+            apply Classical_Prop.EqdepTheory.inj_pair2 in Heq; subst
+        end.
+        assumption. }
+      destruct Hrv2 as [addr2 [w2 [Hwal2 [Hload2 Hb2sf2]]]]. subst wal2.
+      unfold load_i64 in Hload1, Hload2.
+      destruct (load m addr1 0%N 8) eqn:Hload1'. 2: discriminate.
+      destruct (load m addr2 0%N 8) eqn:Hload2'. 2: discriminate.
+      cbn in Hload1, Hload2.
+      injection Hload1 as Hw1. injection Hload2 as Hw2.
+      assert (Haddr1: addr1 = (Wasm_int.N_of_uint i32m (wasm_value_to_i32 (Val_ptr addr1)))). {
+        cbn. rewrite Wasm_int.Int32.Z_mod_modulus_id. now rewrite N2Z.id.
+        inv Hval_x. lia. }
+      assert (Haddr2: addr2 = (Wasm_int.N_of_uint i32m (wasm_value_to_i32 (Val_ptr addr2)))). {
+        cbn. rewrite Wasm_int.Int32.Z_mod_modulus_id. now rewrite N2Z.id.
+        inv Hval_y. lia. }
+      assert (Hflocs: N.to_nat x0' < Datatypes.length (f_locs f)) by now eapply HlocsInBounds; eauto.
+      rewrite Haddr1 in Hload1'. rewrite Haddr2 in Hload2'.
+      replace 8 with (N.to_nat (tnum_length T_f64)) in Hload1', Hload2' by now cbn.
+      assert (Hbsx : wasm_deserialise b0 T_f64 = VAL_float64 (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1)))). {
+        cbn. repeat f_equal. rewrite <- Hw1.
+        rewrite Wasm_int.Int64.unsigned_repr. reflexivity.
+        pose proof (decode_int64_bounds _ _ _ Hload1') as Hb.
+        unfold Wasm_int.Int64.max_unsigned, Wasm_int.Int64.modulus in *. lia. }
+      assert (Hbsy : wasm_deserialise b1 T_f64 = VAL_float64 (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))). {
+        cbn. repeat f_equal. rewrite <- Hw2.
+        rewrite Wasm_int.Int64.unsigned_repr. reflexivity.
+        pose proof (decode_int64_bounds _ _ _ Hload2') as Hb.
+        unfold Wasm_int.Int64.max_unsigned, Wasm_int.Int64.modulus in *. lia. }
+      assert (local_holds_address_to_f64 s f x' (N_to_i32 addr1) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) m b0) as Hlocalx.
+        by unfold local_holds_address_to_f64; auto.
+      assert (local_holds_address_to_f64 s f y' (N_to_i32 addr2) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2))) m b1) as Hlocaly.
+        by unfold local_holds_address_to_f64; auto.
+      destruct op; try (exfalso; cbn in Hres; discriminate).
+      - (* PrimFloatadd *)
+        inversion H1. cbn in Hres. remember (apply_binop_and_store_f64 glob_mem_ptr BOF_add x' y') as instrs'.
+        assert (Hb2sf: Binary.B2SF 53 1024 (Wasm_float.Float64.fadd (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) = Prim2SF (PrimFloat.add n1 n2)). {
+          rewrite B2SF_fadd. rewrite Hb2sf1. rewrite Hb2sf2. rewrite add_spec. reflexivity. }
+        destruct (H2f (PrimFloat.add n1 n2) (Wasm_float.Float64.fadd (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) Hb2sf) as [s' [s_final [fr [m' [wal [Hwal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]]].
+        exists s_final, fr.
+        replace v with (Vprim (primFloat (PrimFloat.add n1 n2))) in * by congruence.
+        split; auto. rewrite Heqinstrs' Hfr Hwal.
+        apply (simple_arith_binop_reduce_f64 state s s' _ f gmp_v m m' x' y' (N_to_i32 addr1) (N_to_i32 addr2) b0 b1 (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2))) BOF_add (Wasm_float.Float64.fadd (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) x0'); auto.
+      - (* PrimFloatsub *)
+        inversion H1. cbn in Hres. remember (apply_binop_and_store_f64 glob_mem_ptr BOF_sub x' y') as instrs'.
+        assert (Hb2sf: Binary.B2SF 53 1024 (Wasm_float.Float64.fsub (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) = Prim2SF (PrimFloat.sub n1 n2)). {
+          rewrite B2SF_fsub. rewrite Hb2sf1. rewrite Hb2sf2. rewrite sub_spec. reflexivity. }
+        destruct (H2f (PrimFloat.sub n1 n2) (Wasm_float.Float64.fsub (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) Hb2sf) as [s' [s_final [fr [m' [wal [Hwal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]]].
+        exists s_final, fr.
+        replace v with (Vprim (primFloat (PrimFloat.sub n1 n2))) in * by congruence.
+        split; auto. rewrite Heqinstrs' Hfr Hwal.
+        apply (simple_arith_binop_reduce_f64 state s s' _ f gmp_v m m' x' y' (N_to_i32 addr1) (N_to_i32 addr2) b0 b1 (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2))) BOF_sub (Wasm_float.Float64.fsub (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) x0'); auto.
+      - (* PrimFloatmul *)
+        inversion H1. cbn in Hres. remember (apply_binop_and_store_f64 glob_mem_ptr BOF_mul x' y') as instrs'.
+        assert (Hb2sf: Binary.B2SF 53 1024 (Wasm_float.Float64.fmul (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) = Prim2SF (PrimFloat.mul n1 n2)). {
+          rewrite B2SF_fmul. rewrite Hb2sf1. rewrite Hb2sf2. rewrite mul_spec. reflexivity. }
+        destruct (H2f (PrimFloat.mul n1 n2) (Wasm_float.Float64.fmul (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) Hb2sf) as [s' [s_final [fr [m' [wal [Hwal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]]].
+        exists s_final, fr.
+        replace v with (Vprim (primFloat (PrimFloat.mul n1 n2))) in * by congruence.
+        split; auto. rewrite Heqinstrs' Hfr Hwal.
+        apply (simple_arith_binop_reduce_f64 state s s' _ f gmp_v m m' x' y' (N_to_i32 addr1) (N_to_i32 addr2) b0 b1 (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2))) BOF_mul (Wasm_float.Float64.fmul (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) x0'); auto.
+      - (* PrimFloatdiv *)
+        inversion H1. cbn in Hres. remember (apply_binop_and_store_f64 glob_mem_ptr BOF_div x' y') as instrs'.
+        assert (Hb2sf: Binary.B2SF 53 1024 (Wasm_float.Float64.fdiv (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) = Prim2SF (PrimFloat.div n1 n2)). {
+          rewrite B2SF_fdiv. rewrite Hb2sf1. rewrite Hb2sf2. rewrite div_spec. reflexivity. }
+        destruct (H2f (PrimFloat.div n1 n2) (Wasm_float.Float64.fdiv (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) Hb2sf) as [s' [s_final [fr [m' [wal [Hwal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]]].
+        exists s_final, fr.
+        replace v with (Vprim (primFloat (PrimFloat.div n1 n2))) in * by congruence.
+        split; auto. rewrite Heqinstrs' Hfr Hwal.
+        apply (simple_arith_binop_reduce_f64 state s s' _ f gmp_v m m' x' y' (N_to_i32 addr1) (N_to_i32 addr2) b0 b1 (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2))) BOF_div (Wasm_float.Float64.fdiv (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) x0'); auto.
+    }
+  }
+
   {
     (* Ternary operations *)
     rename H into Hrepr_arg1, H0 into Hrepr_arg2, H1 into Hrepr_arg3, H2 into Hrepr_primop.
@@ -4364,16 +4953,12 @@ Proof.
       destruct (apply_primop_only_defined_on_prims _ vs v _ _ _ _ _ _ _ _ Hres v1 Hin2) as [p2 Hp2].
       destruct (apply_primop_only_defined_on_prims _ vs v _ _ _ _ _ _ _ _ Hres v2 Hin3) as [p3 Hp3].
       subst v0 v1 v2.
+      inv Hys_vs.
       destruct p1 as [t1 n1]; destruct p2 as [t2 n2]; destruct p3 as [t3 n3];
         destruct t1; destruct t2; destruct t3;
-        try (exfalso; assert (vs = [Vprim (t1; n1); Vprim (t2; n2); Vprim (t3; n3)])
-               by (inv Hys_vs; congruence);
-             subst vs; unfold apply_LambdaANF_primInt_operator in Hres; discriminate).
+        try (exfalso; unfold apply_LambdaANF_primInt_operator in Hres; discriminate).
       exists n1, n2, n3.
-      split; subst; auto.
-      split; subst; auto.
-      split; subst; auto.
-      congruence. }
+      auto. }
     destruct H as [n1 [n2 [n3 [Hrho_x [Hrho_y [Hrho_z Hvs]]]]]].
     assert (exists wal1,
                stored_in_locals (lenv:=lenv) nenv x wal1 f /\ repr_val_LambdaANF_Wasm  cenv fenv nenv penv (Vprim ( primInt n1)) s (f_inst f) wal1). {
@@ -5245,7 +5830,7 @@ Proof.
       rewrite lor_spec'.
       rewrite uint63_lsl63.
       assert (to_Z 63 <= to_Z (digits - n1))%Z.
-      rewrite [(to_Z (digits - n1))] sub_spec.
+      rewrite [(to_Z (digits - n1))] Uint63.sub_spec.
       unfold digits.
       replace (to_Z 63) with 63%Z in H |- * by reflexivity.
       assert (0 <= (63 - to_Z n1) mod wB < wB)%Z. apply Z_mod_lt. by cbn.

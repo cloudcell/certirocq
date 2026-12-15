@@ -5564,38 +5564,33 @@ Proof with eauto.
           eapply val_relation_func_depends_on_funcs; eauto. }
 
         assert (Hvalue : repr_val_LambdaANF_Wasm (Vprim p) s_before_IH (f_inst f_before_IH) (Val_ptr gmp)). {
-          destruct p as [t pv]; destruct t; cbn in H7; inv H7.
+          destruct p as [t pv]; destruct t; cbn in H7; try discriminate.
+          all: injection H7 as Hinj; subst v0.
           - (* primInt *)
             apply Rprim_v with (gmp := (gmp + 8)%N) (m := m_after_store) (addr := gmp); auto; try lia.
             { apply update_global_get_same with (sr:=s_prim). subst f_before_IH. assumption. }
             { subst f_before_IH. assumption. }
             { apply store_load_i64 in Hm_after_store; auto.
+              erewrite deserialise_serialise in Hm_after_store; [|reflexivity].
               match goal with
-              | H : load_i64 m_after_store gmp = Some (wasm_deserialise (serialise_num ?v) T_i64) |- _ =>
-                  let e := fresh "Hd" in
-                  assert (e : wasm_deserialise (serialise_num v) T_i64 = v)
-                    by now apply deserialise_serialise;
-                  rewrite e in H; clear e
+              | H : load_i64 _ ?a = Some _ |- _ =>
+                  assert (Ha : a = gmp); [ unfold N_to_i32; cbn;
+                    rewrite Wasm_int.Int32.Z_mod_modulus_id; lia | rewrite Ha in H; clear Ha ]
               end.
-              replace (Wasm_int.N_of_uint i32m (N_to_i32 gmp)) with gmp in Hm_after_store.
               assumption.
-              cbn. rewrite Wasm_int.Int32.Z_mod_modulus_id; lia.
             }
           - (* primFloat *)
-            apply Rprim_f with (gmp := (gmp + 8)%N) (m := m_after_store) (addr := gmp); auto; try lia.
+            eapply Rprim_f with (gmp := (gmp + 8)%N) (m := m_after_store) (addr := gmp); auto; try lia.
             { apply update_global_get_same with (sr:=s_prim). subst f_before_IH. assumption. }
             { subst f_before_IH. assumption. }
             { apply store_load_i64 in Hm_after_store; auto.
+              erewrite deserialise_serialise in Hm_after_store; [|reflexivity].
               match goal with
-              | H : load_i64 m_after_store gmp = Some (wasm_deserialise (serialise_num ?v) T_i64) |- _ =>
-                  let e := fresh "Hd" in
-                  assert (e : wasm_deserialise (serialise_num v) T_i64 = v)
-                    by now apply deserialise_serialise;
-                  rewrite e in H; clear e
+              | H : load_i64 _ ?a = Some _ |- _ =>
+                  assert (Ha : a = gmp); [ unfold N_to_i32; cbn;
+                    rewrite Wasm_int.Int32.Z_mod_modulus_id; lia | rewrite Ha in H; clear Ha ]
               end.
-              replace (Wasm_int.N_of_uint i32m (N_to_i32 gmp)) with gmp in Hm_after_store.
-              assumption.
-              cbn. rewrite Wasm_int.Int32.Z_mod_modulus_id; lia.
+              eassumption.
             }
             { apply B2SF_primFloat_literal. }
         }

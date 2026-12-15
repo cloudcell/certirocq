@@ -102,6 +102,10 @@ Ltac solve_bet Hcontext :=
          eapply bet_global_set with (t:=T_num T_i64); [eassumption | now cbn | now cbn]
   (* locals with mapping *)
   | H: repr_var _ _ ?x' |- be_typing _ [:: BI_local_get ?x'] (Tf [::] _) => apply bet_local_get; eapply Hcontext; eassumption
+  | H: repr_var _ _ ?x' |- be_typing _ [:: BI_local_get ?x'] (Tf [:: T_num T_i32; T_num T_f64] _) =>
+      apply bet_weakening with (ts:=[::T_num T_i32; T_num T_f64]); apply bet_local_get; eapply Hcontext; eassumption
+  | H: repr_var _ _ ?x' |- be_typing _ [:: BI_local_get ?x'] (Tf [:: T_num T_i32] _) =>
+      apply bet_weakening with (ts:=[::T_num T_i32]); apply bet_local_get; eapply Hcontext; eassumption
   | H: repr_var _ _ ?x' |- be_typing _ [:: BI_local_set ?x'] (Tf [::_] _) => apply bet_local_set; eapply Hcontext; eassumption
   (* locals without mapping (e.g. grow_mem) *)
   | |- be_typing ?context [:: BI_local_set 0%N] _ => apply bet_local_set; eassumption
@@ -123,6 +127,13 @@ Ltac solve_bet Hcontext :=
           end);
          by apply bet_binop
   | |- be_typing _ [:: BI_binop T_i64 _] (Tf [:: T_num T_i64; T_num T_i64; T_num T_i64] _) => apply bet_weakening with (ts:=[::T_num T_i64]); by apply bet_binop
+  | |- be_typing _ [:: BI_binop T_f64 _] (Tf [:: T_num T_f64; T_num T_f64] _) => by apply bet_binop
+  | |- be_typing _ [:: BI_binop T_f64 _] (Tf [:: T_num T_i32; T_num T_f64; T_num T_f64] _) =>
+      apply bet_weakening with (ts:=[::T_num T_i32]); by apply bet_binop
+  | |- be_typing _ [:: BI_load T_f64 None _] (Tf [:: T_num T_i32; T_num T_f64; T_num T_i32] _) =>
+      apply bet_weakening with (ts:=[::T_num T_i32; T_num T_f64]); by eapply bet_load; first eassumption; cbn=>//
+  | |- be_typing _ [:: BI_load T_f64 None _] (Tf [:: T_num T_i32; T_num T_i32] _) =>
+      apply bet_weakening with (ts:=[::T_num T_i32]); by eapply bet_load; first eassumption; cbn=>//
   | |- be_typing _ [:: BI_relop T_i32 _] (Tf [:: T_num T_i32; T_num T_i32] _) => by apply bet_relop
   | |- be_typing _ [:: BI_relop T_i64 _] (Tf [:: T_num T_i64; T_num T_i64] _) => by apply bet_relop
 (* memory *)
@@ -249,6 +260,19 @@ Proof.
   all: now eapply increment_glob_mem_ptr_typing.
 Qed.
 
+Lemma apply_binop_and_store_f64_typing {lenv} : forall c m x x' y y' bop,
+  context_restr lenv c ->
+  @repr_var nenv lenv x x' ->
+  @repr_var nenv lenv y y' ->
+  lookup_N (tc_mems c) 0 = Some m ->
+  be_typing c (apply_binop_and_store_f64 glob_mem_ptr bop x' y') (Tf [::] [:: T_num T_i32]).
+Proof.
+  intros c m x x' y y' bop Hc Hx Hy Hm.
+  unfold apply_binop_and_store_f64.
+  prepare_solve_bet; try by solve_bet Hc.
+  all: now eapply increment_glob_mem_ptr_typing.
+Qed.
+
 Lemma prim_op_typing {lenv} : forall c ys op instrs,
   @context_restr lenv c ->
   @repr_primitive_operation nenv lenv op ys instrs ->
@@ -276,7 +300,7 @@ Proof.
       prepare_solve_bet.
    all: try solve_bet Hcontext'. (* takes a while, 20 left *)
    all: try by (eapply increment_glob_mem_ptr_typing; eauto).
-   all: eapply apply_binop_and_store_i64_typing; eauto.
+   all: (eapply apply_binop_and_store_i64_typing || eapply apply_binop_and_store_f64_typing); eauto.
   }
   { (* Ternary operations *)
     inv H2; unfold addmuldiv_instrs, diveucl_21_instrs, load_local_i64.
