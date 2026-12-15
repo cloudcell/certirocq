@@ -44,6 +44,10 @@ Definition pair_ord  := 0%N.
 Definition primInt63ModPath : Kernames.modpath :=
   Kernames.MPfile [ "PrimInt63"%bs ; "Int63"%bs ; "Cyclic"%bs ; "Numbers"%bs ; "Corelib"%bs ].
 
+(* Path of the PrimFloat module in the kernel: Corelib.Floats.PrimFloat *)
+Definition primFloatModPath : Kernames.modpath :=
+  Kernames.MPfile [ "PrimFloat"%bs ; "Floats"%bs ; "Corelib"%bs ].
+
 (* Supported operators defined as data type to avoid pattern matching on kernel name (bytestrings) *)
 Inductive primop :=
 | PrimInt63add
@@ -69,7 +73,11 @@ Inductive primop :=
 | PrimInt63tail0
 | PrimInt63diveucl
 | PrimInt63diveucl_21
-| PrimInt63addmuldiv.
+| PrimInt63addmuldiv
+| PrimFloatadd
+| PrimFloatsub
+| PrimFloatmul
+| PrimFloatdiv.
 
 Definition primop_map : KernameMap.t primop :=
   KernameMap.add (primInt63ModPath, "add") PrimInt63add
@@ -96,7 +104,11 @@ Definition primop_map : KernameMap.t primop :=
     (KernameMap.add (primInt63ModPath, "diveucl") PrimInt63diveucl
     (KernameMap.add (primInt63ModPath, "diveucl_21") PrimInt63diveucl_21
     (KernameMap.add (primInt63ModPath, "addmuldiv") PrimInt63addmuldiv
-    (KernameMap.empty primop)))))))))))))))))))))))).
+    (KernameMap.add (primFloatModPath, "add") PrimFloatadd
+    (KernameMap.add (primFloatModPath, "sub") PrimFloatsub
+    (KernameMap.add (primFloatModPath, "mul") PrimFloatmul
+    (KernameMap.add (primFloatModPath, "div") PrimFloatdiv
+    (KernameMap.empty primop)))))))))))))))))))))))))))).
 
 Definition load_local_i64 (i : localidx) : list basic_instruction :=
   [ BI_local_get i ; BI_load T_i64 None {| memarg_offset:=0%N; memarg_align:=2%N |} ].
@@ -118,6 +130,19 @@ Definition apply_binop_and_store_i64 (op : binop_i) (x y : localidx) (apply_bitm
   (if apply_bitmask then bitmask_instrs else []) ++ (* apply bitmask to zero MSB if necessary *)
   [ BI_store T_i64 None {| memarg_offset:=0%N; memarg_align:=2%N |} (* Store the result *)
   ; BI_global_get glob_mem_ptr                    (* Put the result address on the stack *)
+  ] ++
+  increment_glob_mem_ptr 8%N.
+
+Definition load_local_f64 (i : localidx) : list basic_instruction :=
+  [ BI_local_get i ; BI_load T_f64 None {| memarg_offset:=0%N; memarg_align:=2%N |} ].
+
+Definition apply_binop_and_store_f64 (op : binop_f) (x y : localidx) : list basic_instruction :=
+  BI_global_get glob_mem_ptr ::                    (* Address to store the result of the operation *)
+  load_local_f64 x ++                              (* Load the arguments onto the stack *)
+  load_local_f64 y ++
+  [ BI_binop T_f64 (Binop_f op) ] ++
+  [ BI_store T_f64 None {| memarg_offset:=0%N; memarg_align:=2%N |}  (* Store the result *)
+  ; BI_global_get glob_mem_ptr                     (* Put the result address on the stack *)
   ] ++
   increment_glob_mem_ptr 8%N.
 
@@ -363,6 +388,10 @@ Definition translate_primitive_binary_op op (x y : localidx) : error (list basic
   | PrimInt63subcarryc => Ret (apply_sub_carry_operation x y true)
   | PrimInt63mulc      => Ret (mulc_instrs x y)
   | PrimInt63diveucl   => Ret (diveucl_instrs x y)
+  | PrimFloatadd       => Ret (apply_binop_and_store_f64 BOF_add x y)
+  | PrimFloatsub       => Ret (apply_binop_and_store_f64 BOF_sub x y)
+  | PrimFloatmul       => Ret (apply_binop_and_store_f64 BOF_mul x y)
+  | PrimFloatdiv       => Ret (apply_binop_and_store_f64 BOF_div x y)
   | _ => Err "Unknown primitive binary operator"
   end.
 
