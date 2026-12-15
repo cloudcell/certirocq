@@ -78,7 +78,13 @@ Inductive primop :=
 | PrimFloatadd
 | PrimFloatsub
 | PrimFloatmul
-| PrimFloatdiv.
+| PrimFloatdiv
+| PrimFloateqb
+| PrimFloatltb
+| PrimFloatleb
+| PrimFloatsqrt
+| PrimFloatabs
+| PrimFloatneg.
 
 Definition primop_map : KernameMap.t primop :=
   KernameMap.add (primInt63ModPath, "add") PrimInt63add
@@ -109,7 +115,13 @@ Definition primop_map : KernameMap.t primop :=
     (KernameMap.add (primFloatModPath, "sub") PrimFloatsub
     (KernameMap.add (primFloatModPath, "mul") PrimFloatmul
     (KernameMap.add (primFloatModPath, "div") PrimFloatdiv
-    (KernameMap.empty primop)))))))))))))))))))))))))))).
+    (KernameMap.add (primFloatModPath, "eqb") PrimFloateqb
+    (KernameMap.add (primFloatModPath, "ltb") PrimFloatltb
+    (KernameMap.add (primFloatModPath, "leb") PrimFloatleb
+    (KernameMap.add (primFloatModPath, "sqrt") PrimFloatsqrt
+    (KernameMap.add (primFloatModPath, "abs") PrimFloatabs
+    (KernameMap.add (primFloatModPath, "opp") PrimFloatneg
+    (KernameMap.empty primop)))))))))))))))))))))))))))))))))).
 
 Definition load_local_i64 (i : localidx) : list basic_instruction :=
   [ BI_local_get i ; BI_load T_i64 None {| memarg_offset:=0%N; memarg_align:=2%N |} ].
@@ -218,6 +230,15 @@ Definition make_boolean_valued_comparison x y relop : list basic_instruction :=
   load_local_i64 x ++            (* Load the arguments onto the stack *)
   load_local_i64 y ++
   [ BI_relop T_i64 (Relop_i relop)
+  ; BI_if (BT_valtype (Some (T_num T_i32)))
+      [ BI_const_num (N_to_VAL_i32 (2 * true_ord + 1)) ]
+      [ BI_const_num (N_to_VAL_i32 (2 * false_ord + 1)) ]
+  ].
+
+Definition make_boolean_valued_comparison_f64 x y relop : list basic_instruction :=
+  load_local_f64 x ++            (* Load the arguments onto the stack *)
+  load_local_f64 y ++
+  [ BI_relop T_f64 (Relop_f relop)
   ; BI_if (BT_valtype (Some (T_num T_i32)))
       [ BI_const_num (N_to_VAL_i32 (2 * true_ord + 1)) ]
       [ BI_const_num (N_to_VAL_i32 (2 * false_ord + 1)) ]
@@ -393,6 +414,9 @@ Definition translate_primitive_binary_op op (x y : localidx) : error (list basic
   | PrimFloatsub       => Ret (apply_binop_and_store_f64 BOF_sub x y)
   | PrimFloatmul       => Ret (apply_binop_and_store_f64 BOF_mul x y)
   | PrimFloatdiv       => Ret (apply_binop_and_store_f64 BOF_div x y)
+  | PrimFloateqb       => Ret (make_boolean_valued_comparison_f64 x y ROF_eq)
+  | PrimFloatltb       => Ret (make_boolean_valued_comparison_f64 x y ROF_lt)
+  | PrimFloatleb       => Ret (make_boolean_valued_comparison_f64 x y ROF_le)
   | _ => Err "Unknown primitive binary operator"
   end.
 
@@ -421,10 +445,21 @@ Definition tail0_instrs (x : localidx) : list basic_instruction :=
     ; BI_global_get glob_mem_ptr
     ] ++ increment_glob_mem_ptr 8%N.
 
+Definition apply_unop_and_store_f64 (op : unop_f) (x : localidx) : list basic_instruction :=
+  BI_global_get glob_mem_ptr ::
+  load_local_f64 x ++
+  [ BI_unop T_f64 (Unop_f op)
+  ; BI_store T_f64 None {| memarg_offset:=0%N; memarg_align:=2%N |}
+  ; BI_global_get glob_mem_ptr
+  ] ++ increment_glob_mem_ptr 8%N.
+
 Definition translate_primitive_unary_op op (x : localidx) : error (list basic_instruction) :=
   match op with
   | PrimInt63head0 => Ret (head0_instrs x)
   | PrimInt63tail0 => Ret (tail0_instrs x)
+  | PrimFloatsqrt => Ret (apply_unop_and_store_f64 UOF_sqrt x)
+  | PrimFloatabs  => Ret (apply_unop_and_store_f64 UOF_abs x)
+  | PrimFloatneg  => Ret (apply_unop_and_store_f64 UOF_neg x)
   | _ => Err "Unknown primitive unary operator"
   end.
 

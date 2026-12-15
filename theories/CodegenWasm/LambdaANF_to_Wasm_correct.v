@@ -244,7 +244,16 @@ Inductive repr_primitive_unary_operation : primop -> localidx -> list basic_inst
     repr_primitive_unary_operation PrimInt63head0 x (head0_instrs glob_mem_ptr x)
 
 | Rprim_tail0: forall x,
-    repr_primitive_unary_operation PrimInt63tail0 x (tail0_instrs glob_mem_ptr x).
+    repr_primitive_unary_operation PrimInt63tail0 x (tail0_instrs glob_mem_ptr x)
+
+| Rprim_fsqrt: forall x,
+    repr_primitive_unary_operation PrimFloatsqrt x (apply_unop_and_store_f64 glob_mem_ptr UOF_sqrt x)
+
+| Rprim_fabs: forall x,
+    repr_primitive_unary_operation PrimFloatabs x (apply_unop_and_store_f64 glob_mem_ptr UOF_abs x)
+
+| Rprim_fneg: forall x,
+    repr_primitive_unary_operation PrimFloatneg x (apply_unop_and_store_f64 glob_mem_ptr UOF_neg x).
 
 Inductive repr_primitive_binary_operation : primop -> localidx -> localidx -> list basic_instruction -> Prop :=
 | Rprim_add : forall x y,
@@ -336,7 +345,19 @@ Inductive repr_primitive_binary_operation : primop -> localidx -> localidx -> li
 
 | Rprim_fdiv : forall x y,
     repr_primitive_binary_operation PrimFloatdiv x y
-      (apply_binop_and_store_f64 glob_mem_ptr BOF_div x y).
+      (apply_binop_and_store_f64 glob_mem_ptr BOF_div x y)
+
+| Rprim_feqb : forall x y,
+    repr_primitive_binary_operation PrimFloateqb x y
+      (make_boolean_valued_comparison_f64 x y ROF_eq)
+
+| Rprim_fltb : forall x y,
+    repr_primitive_binary_operation PrimFloatltb x y
+      (make_boolean_valued_comparison_f64 x y ROF_lt)
+
+| Rprim_fleb : forall x y,
+    repr_primitive_binary_operation PrimFloatleb x y
+      (make_boolean_valued_comparison_f64 x y ROF_le).
 
 Inductive repr_primitive_ternary_operation : primop -> localidx -> localidx -> localidx -> list basic_instruction -> Prop :=
 | Rprim_diveucl_21 : forall xh xl y,

@@ -87,6 +87,14 @@ Definition LambdaANF_primInt_prod_fun (f : uint63 -> uint63 -> prod uint63 uint6
 
 Definition LambdaANF_primInt_unop_fun (f : uint63 -> uint63) x := Vprim (primInt (f x)).
 
+Definition LambdaANF_primFloat_unop_fun (f : PrimFloat.float -> PrimFloat.float) x := Vprim (primFloat (f x)).
+
+Definition LambdaANF_primFloat_bool_fun (f : PrimFloat.float -> PrimFloat.float -> bool) x y :=
+  if f x y then
+    Vconstr true_tag []
+  else
+    Vconstr false_tag [].
+
 (* TODO: Consider what to do for the case where xh < y
    When the dividend (xh * 2^63 + xl) is too large, the quotient will overflow,
    but the behavior of diveucl_21 in that case is not specified as an axiom,
