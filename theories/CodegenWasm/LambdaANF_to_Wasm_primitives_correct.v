@@ -2279,31 +2279,19 @@ Proof.
       rewrite Wasm_int.Int32.Z_mod_modulus_id; lia. }
 
     rename H into Hrepr_arg1, H0 into Hrepr_primop.
-    assert (exists xp, rho ! x = Some (Vprim (primInt xp))
-                    /\ vs = [ Vprim (primInt xp) ]). {
+    assert (exists pv, rho ! x = Some (Vprim pv)
+                    /\ vs = [ Vprim pv ]). {
       destruct Hpfs' as  [? [? [? [? [? [? [? [? [? [? [? [? [Hres _]]]]]]]]]]]]].
       unfold get_list in *.
       destruct (rho ! x) eqn:Hrho_x=>//.
       assert (Hin1 : List.In v0 vs) by (inv Hys_vs; now constructor).
       destruct (apply_primop_only_defined_on_prims _ vs v _ _ _ _ _ _ _ _ Hres v0 Hin1)
             as [pr Hpr].
-      subst v0. destruct pr as [t xp]. destruct t.
-      { exists xp.
-        split; subst; auto.
-        inv Hys_vs; congruence. }
-      { exfalso.
-        assert (vs = [Vprim (AstCommon.primFloat; xp)]) as Hvst.
-        { inv Hys_vs. reflexivity. }
-        subst vs. unfold apply_LambdaANF_primInt_operator in Hres.
-        discriminate. }
-      { exfalso.
-        assert (vs = [Vprim (AstCommon.primString; xp)]) as Hvst by (inv Hys_vs; reflexivity).
-        subst vs. unfold apply_LambdaANF_primInt_operator in Hres.
-        discriminate. } }
-    destruct H as [xp [Hrho_x Hvs]].
+      subst v0. exists pr. split; auto. inv Hys_vs; congruence. }
+    destruct H as [pv [Hrho_x Hvs]].
     assert (exists walx,
         stored_in_locals (lenv:=lenv) nenv x walx f
-     /\ repr_val_LambdaANF_Wasm cenv fenv nenv penv  (Vprim ( primInt xp)) s (f_inst f) walx). {
+     /\ repr_val_LambdaANF_Wasm cenv fenv nenv penv  (Vprim pv) s (f_inst f) walx). {
       destruct HrelE as [_ [_ Hvars]].
       assert (occurs_free (Eprim x0 p [:: x ] e) x) by now (constructor; constructor).
       assert (HfdsNone_x: find_def x fds = None). {
@@ -2323,19 +2311,6 @@ Proof.
     destruct Hloc_x as [? [Htrans Hx']].
     assert (x1 = x'). { eapply repr_var_det; eassumption. }
     subst x1. clear Htrans.
-    assert (Hrv1: exists addrx, walx = Val_ptr addrx
-                                /\ load_i64 m addrx = Some (VAL_int64 (Z_to_i64 (to_Z xp)))). {
-      inv Hval_x. replace m with m0 by congruence. exists addr. split; auto.
-      remember (primInt n) as p1; remember (primInt xp) as p2.
-      inversion H5; subst p1 p2.
-      now replace xp with n by now apply Classical_Prop.EqdepTheory.inj_pair2 in H7.
-    }
-    destruct Hrv1 as [addrx Hloadx].
-    destruct Hloadx as [? Hloadx]. subst walx.
-    unfold load_i64 in Hloadx. destruct (load m addrx 0%N 8) eqn:Hloadx'. 2: discriminate.
-    assert (Haddrx: addrx = (Wasm_int.N_of_uint i32m (wasm_value_to_i32 (Val_ptr addrx)))). {
-      cbn. rewrite Wasm_int.Int32.Z_mod_modulus_id. now rewrite N2Z.id.
-      inv Hval_x. lia. }
     destruct Hpfs' as
       [true_tag [false_tag [bool_tag [eq_tag [lt_tag [gt_tag [comp_tag [c0_tag [c1_tag [carry_tag [pair_tag [prod_tag [Hres [Htrue [Hfalse [Heq [Hlt [Hgt [Hc0 [Hc1 Hpair]]]]]]]]]]]]]]]]]]]].
     assert (Hflocs: N.to_nat x0' < Datatypes.length (f_locs f)) by now eapply HlocsInBounds; eauto.
@@ -2939,7 +2914,23 @@ Proof.
 
       exists (Val_ptr gmp_v).
       split; auto. }
-    destruct op=>//.
+    destruct pv as [t xp]. destruct t.
+    { (* primInt argument *)
+      assert (Hrv1: exists addrx, walx = Val_ptr addrx
+                                  /\ load_i64 m addrx = Some (VAL_int64 (Z_to_i64 (to_Z xp)))). {
+        inv Hval_x. replace m with m0 by congruence. exists addr. split; auto.
+        remember (primInt n) as p1; remember (primInt xp) as p2.
+        inversion H5; subst p1 p2.
+        now replace xp with n by now apply Classical_Prop.EqdepTheory.inj_pair2 in H7.
+      }
+      destruct Hrv1 as [addrx Hloadx].
+      destruct Hloadx as [? Hloadx]. subst walx.
+      unfold load_i64 in Hloadx. destruct (load m addrx 0%N 8) eqn:Hloadx'. 2: discriminate.
+      assert (Haddrx: addrx = (Wasm_int.N_of_uint i32m (wasm_value_to_i32 (Val_ptr addrx)))). {
+        cbn. rewrite Wasm_int.Int32.Z_mod_modulus_id. now rewrite N2Z.id.
+        inv Hval_x. lia. }
+      destruct op=>//.
+
     { (* head0 *)
       rename H into Hrelations.
       inversion Hres as [Hv_un]. simpl.
@@ -3038,6 +3029,11 @@ Proof.
       apply rt_refl.
       dostep_nary 2. eapply r_store_success; eauto.
       apply Hstep. } }
+    { (* primFloat argument *)
+      destruct op; try (exfalso; cbn in Hres; discriminate). }
+    { (* primString argument *)
+      destruct op; try (exfalso; cbn in Hres; discriminate). }
+  }
   { (* Binary operations *)
     assert (forall w,
              exists mem, store m (Wasm_int.N_of_uint i32m (N_to_i32 gmp_v)) 0%N
