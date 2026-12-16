@@ -456,7 +456,7 @@ Definition tail0_instrs (x : localidx) : list basic_instruction :=
 Definition f64_sign_bit    := 9223372036854775808%Z.  (* 1 << 63 *)
 Definition f64_mant_mask   := 4503599627370495%Z.       (* 2^52 - 1 *)
 Definition f64_mant_msb    := 4503599627370496%Z.       (* 2^52 *)
-Definition f64_noexp_mask  := 9227875666482146303%Z.    (* ~(2047<<52): sign|mantissa *)
+Definition f64_noexp_mask  := 9227875636482146303%Z.    (* ~(2047<<52): sign|mantissa *)
 Definition f64_half_exp    := 4602678819172646912%Z.    (* 1022 << 52 *)
 
 (* of_uint63 : int -> float — numeric conversion (f64.convert_i64_u) *)
