@@ -3117,18 +3117,18 @@ Proof.
         end; assumption. }
       destruct Hrv1f as [addrx [w64 [? [Hloadx Hb2sfx]]]]. subst walx.
       unfold load_i64 in Hloadx. destruct (load m addrx 0%N 8) eqn:Hloadx'. 2: discriminate.
+      cbn in Hloadx. injection Hloadx as Hw64.
       assert (Haddrx: addrx = (Wasm_int.N_of_uint i32m (wasm_value_to_i32 (Val_ptr addrx)))). {
         cbn. rewrite Wasm_int.Int32.Z_mod_modulus_id. now rewrite N2Z.id.
         inv Hval_x. lia. }
-      rewrite Int64.repr_unsigned in Hb2sfx.
       destruct op; try (exfalso; cbn in Hres; discriminate).
       { (* sqrt *)
         inversion Hres as [Hv_un]. simpl.
-        assert (Hb2sf: Binary.B2SF 53 1024 (Wasm_float.float_sqrt f64m (Float.of_bits w64))
+        assert (Hb2sf: Binary.B2SF 53 1024 (Wasm_float.float_sqrt f64m (Floats.Float.of_bits (Integers.Int64.repr (Int64.unsigned w64))))
                   = Prim2SF (PrimFloat.sqrt xp)). {
           rewrite B2SF_fsqrt, Hb2sfx. symmetry. apply sqrt_spec. }
         destruct (H2f (PrimFloat.sqrt xp)
-                    (Wasm_float.float_sqrt f64m (Float.of_bits w64)) Hb2sf)
+                    (Wasm_float.float_sqrt f64m (Floats.Float.of_bits (Integers.Int64.repr (Int64.unsigned w64)))) Hb2sf)
           as [s' [s_final [fr [m' [wal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]].
         exists s_final, fr.
         replace v with (Vprim (AstCommon.primFloat; (PrimFloat.sqrt xp))) in * by congruence.
@@ -3136,20 +3136,23 @@ Proof.
         inversion Hrepr_primop.
         unfold apply_unop_and_store_f64.
         dostep_nary 0. eapply r_global_get; eassumption.
-        eapply rt_trans. eapply app_trans_const with (es':=[$VN (VAL_float64 (Wasm_float.float_sqrt f64m (Float.of_bits w64)))] ++ ?[es_after]); eauto.
+        eapply rt_trans. eapply app_trans_const with (es':=[$VN (VAL_float64 (Wasm_float.float_sqrt f64m (Floats.Float.of_bits (Integers.Int64.repr (Int64.unsigned w64)))))] ++ ?[es_after]); eauto.
         dostep_nary 0. eapply r_local_get; eassumption.
         dostep_nary 1. eapply r_load_success; eauto. rewrite <- Haddrx. simpl; eauto.
-        replace (wasm_deserialise b0 T_f64) with (VAL_float64 (Float.of_bits w64)) by (inversion Hloadx; congruence).
+        replace (wasm_deserialise b0 T_f64) with (VAL_float64 (Floats.Float.of_bits (Integers.Int64.repr (Int64.unsigned w64)))) by
+          (cbn; repeat f_equal; rewrite <- Hw64; rewrite Wasm_int.Int64.unsigned_repr; [reflexivity |
+           pose proof (decode_int64_bounds _ _ _ Hloadx') as Hb;
+           unfold Wasm_int.Int64.max_unsigned, Wasm_int.Int64.modulus in *; lia]).
         dostep_nary 1. apply r_simple. apply rs_unop; first done.
         dostep_nary 2. eapply r_store_success; eauto.
         apply Hstep. }
       { (* abs *)
         inversion Hres as [Hv_un]. simpl.
-        assert (Hb2sf: Binary.B2SF 53 1024 (Wasm_float.float_abs f64m (Float.of_bits w64))
+        assert (Hb2sf: Binary.B2SF 53 1024 (Wasm_float.float_abs f64m (Floats.Float.of_bits (Integers.Int64.repr (Int64.unsigned w64))))
                   = Prim2SF (PrimFloat.abs xp)). {
           rewrite B2SF_fabs, Hb2sfx. symmetry. apply abs_spec. }
         destruct (H2f (PrimFloat.abs xp)
-                    (Wasm_float.float_abs f64m (Float.of_bits w64)) Hb2sf)
+                    (Wasm_float.float_abs f64m (Floats.Float.of_bits (Integers.Int64.repr (Int64.unsigned w64)))) Hb2sf)
           as [s' [s_final [fr [m' [wal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]].
         exists s_final, fr.
         replace v with (Vprim (AstCommon.primFloat; (PrimFloat.abs xp))) in * by congruence.
@@ -3157,20 +3160,23 @@ Proof.
         inversion Hrepr_primop.
         unfold apply_unop_and_store_f64.
         dostep_nary 0. eapply r_global_get; eassumption.
-        eapply rt_trans. eapply app_trans_const with (es':=[$VN (VAL_float64 (Wasm_float.float_abs f64m (Float.of_bits w64)))] ++ ?[es_after]); eauto.
+        eapply rt_trans. eapply app_trans_const with (es':=[$VN (VAL_float64 (Wasm_float.float_abs f64m (Floats.Float.of_bits (Integers.Int64.repr (Int64.unsigned w64)))))] ++ ?[es_after]); eauto.
         dostep_nary 0. eapply r_local_get; eassumption.
         dostep_nary 1. eapply r_load_success; eauto. rewrite <- Haddrx. simpl; eauto.
-        replace (wasm_deserialise b0 T_f64) with (VAL_float64 (Float.of_bits w64)) by (inversion Hloadx; congruence).
+        replace (wasm_deserialise b0 T_f64) with (VAL_float64 (Floats.Float.of_bits (Integers.Int64.repr (Int64.unsigned w64)))) by
+          (cbn; repeat f_equal; rewrite <- Hw64; rewrite Wasm_int.Int64.unsigned_repr; [reflexivity |
+           pose proof (decode_int64_bounds _ _ _ Hloadx') as Hb;
+           unfold Wasm_int.Int64.max_unsigned, Wasm_int.Int64.modulus in *; lia]).
         dostep_nary 1. apply r_simple. apply rs_unop; first done.
         dostep_nary 2. eapply r_store_success; eauto.
         apply Hstep. }
       { (* neg *)
         inversion Hres as [Hv_un]. simpl.
-        assert (Hb2sf: Binary.B2SF 53 1024 (Wasm_float.float_neg f64m (Float.of_bits w64))
+        assert (Hb2sf: Binary.B2SF 53 1024 (Wasm_float.float_neg f64m (Floats.Float.of_bits (Integers.Int64.repr (Int64.unsigned w64))))
                   = Prim2SF (PrimFloat.opp xp)). {
           rewrite B2SF_fneg, Hb2sfx. symmetry. apply opp_spec. }
         destruct (H2f (PrimFloat.opp xp)
-                    (Wasm_float.float_neg f64m (Float.of_bits w64)) Hb2sf)
+                    (Wasm_float.float_neg f64m (Floats.Float.of_bits (Integers.Int64.repr (Int64.unsigned w64)))) Hb2sf)
           as [s' [s_final [fr [m' [wal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]].
         exists s_final, fr.
         replace v with (Vprim (AstCommon.primFloat; (PrimFloat.opp xp))) in * by congruence.
@@ -3178,10 +3184,13 @@ Proof.
         inversion Hrepr_primop.
         unfold apply_unop_and_store_f64.
         dostep_nary 0. eapply r_global_get; eassumption.
-        eapply rt_trans. eapply app_trans_const with (es':=[$VN (VAL_float64 (Wasm_float.float_neg f64m (Float.of_bits w64)))] ++ ?[es_after]); eauto.
+        eapply rt_trans. eapply app_trans_const with (es':=[$VN (VAL_float64 (Wasm_float.float_neg f64m (Floats.Float.of_bits (Integers.Int64.repr (Int64.unsigned w64)))))] ++ ?[es_after]); eauto.
         dostep_nary 0. eapply r_local_get; eassumption.
         dostep_nary 1. eapply r_load_success; eauto. rewrite <- Haddrx. simpl; eauto.
-        replace (wasm_deserialise b0 T_f64) with (VAL_float64 (Float.of_bits w64)) by (inversion Hloadx; congruence).
+        replace (wasm_deserialise b0 T_f64) with (VAL_float64 (Floats.Float.of_bits (Integers.Int64.repr (Int64.unsigned w64)))) by
+          (cbn; repeat f_equal; rewrite <- Hw64; rewrite Wasm_int.Int64.unsigned_repr; [reflexivity |
+           pose proof (decode_int64_bounds _ _ _ Hloadx') as Hb;
+           unfold Wasm_int.Int64.max_unsigned, Wasm_int.Int64.modulus in *; lia]).
         dostep_nary 1. apply r_simple. apply rs_unop; first done.
         dostep_nary 2. eapply r_store_success; eauto.
         apply Hstep. } }
