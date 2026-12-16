@@ -4301,7 +4301,7 @@ Proof.
     (* TODO cleanup *)
     - (* add *)
       inversion H1. remember (apply_binop_and_store_i64 glob_mem_ptr BOI_add x' y' true) as instrs'.
-      destruct (H2 (Uint63.add n1 n2)) as [s' [s_final [fr [m' [wal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]].
+      destruct (H2 (Uint63.add n1 n2)) as [s' [s_final [fr [m' [wal [Hwal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]]].
       exists s_final, fr.
       replace v with (Vprim (AstCommon.primInt ; (Uint63.add n1 n2))) in * by congruence.
       split; auto. rewrite Heqinstrs' Hfr Hwal.
@@ -4310,7 +4310,7 @@ Proof.
       intro; discriminate.
     - (* sub *)
       inversion H1. remember (apply_binop_and_store_i64 glob_mem_ptr BOI_sub x' y' true) as instrs'.
-      destruct (H2 (Uint63.sub n1 n2)) as [s' [s_final [fr [m' [wal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]].
+      destruct (H2 (Uint63.sub n1 n2)) as [s' [s_final [fr [m' [wal [Hwal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]]].
       exists s_final, fr.
       replace v with (Vprim (AstCommon.primInt ; (Uint63.sub n1 n2))) in * by congruence.
       split; auto. rewrite Heqinstrs' Hfr Hwal.
@@ -4319,7 +4319,7 @@ Proof.
       intro; discriminate.
     - (* mul *)
       inversion H1. remember (apply_binop_and_store_i64 glob_mem_ptr BOI_mul x' y' true) as instrs'.
-      destruct (H2 (Uint63.mul n1 n2)) as [s' [s_final [fr [m' [wal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]].
+      destruct (H2 (Uint63.mul n1 n2)) as [s' [s_final [fr [m' [wal [Hwal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]]].
       exists s_final, fr.
       replace v with (Vprim (AstCommon.primInt ; (Uint63.mul n1 n2))) in * by congruence.
       split; auto. rewrite Heqinstrs' Hfr Hwal.
@@ -4328,7 +4328,7 @@ Proof.
       intro; discriminate.
     - { (* div *)
       inv H1; simpl.
-      destruct (H2 (n1 / n2)%uint63) as [s' [s_final [fr [m' [wal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]].
+      destruct (H2 (n1 / n2)%uint63) as [s' [s_final [fr [m' [wal [Hwal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]]].
       replace v with (Vprim (primInt (n1 / n2)%uint63)) in * by congruence.
       exists s_final, fr.
       split; auto.
@@ -4365,7 +4365,7 @@ Proof.
         eassumption. } }
     - { (* mod *)
       inv H1; simpl.
-      destruct (H2 (n1 mod n2)%uint63) as [s' [s_final [fr [m' [wal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]].
+      destruct (H2 (n1 mod n2)%uint63) as [s' [s_final [fr [m' [wal [Hwal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]]].
       replace v with (Vprim (primInt (n1 mod n2)%uint63)) in * by congruence.
       exists s_final, fr.
       split; auto.
@@ -4405,7 +4405,7 @@ Proof.
     (* TODO: Factor out helper lemma for shifts *)
     - { (* lsl *)
         inv H1; simpl.
-        destruct (H2 (n1 << n2)%uint63) as [s' [s_final [fr [m' [wal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]].
+        destruct (H2 (n1 << n2)%uint63) as [s' [s_final [fr [m' [wal [Hwal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]]].
         replace v with (Vprim (primInt (n1 << n2)%uint63)) in * by congruence.
         exists s_final, fr.
         split; auto.
@@ -4444,7 +4444,7 @@ Proof.
           eassumption. } }
     - { (* lsr *)
         inv H1; simpl.
-        destruct (H2 (n1 >> n2)%uint63) as [s' [s_final [fr [m' [wal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]].
+        destruct (H2 (n1 >> n2)%uint63) as [s' [s_final [fr [m' [wal [Hwal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]]].
         replace v with (Vprim (primInt (n1 >> n2)%uint63)) in * by congruence.
         exists s_final, fr.
         split; auto.
@@ -4481,7 +4481,7 @@ Proof.
           eassumption. } }
     - (* land *)
       inversion H1. remember (apply_binop_and_store_i64 glob_mem_ptr BOI_and x' y' false) as instrs'.
-      destruct (H2 (Uint63.land n1 n2)) as [s' [s_final [fr [m' [wal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]].
+      destruct (H2 (Uint63.land n1 n2)) as [s' [s_final [fr [m' [wal [Hwal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]]].
       exists s_final, fr.
       replace v with (Vprim (AstCommon.primInt ; (Uint63.land n1 n2))) in * by congruence.
       split; auto. rewrite Heqinstrs' Hfr Hwal.
@@ -4490,7 +4490,7 @@ Proof.
       intro. rewrite uint63_land_i64_and. reflexivity.
     - (* lor *)
       inversion H1. remember (apply_binop_and_store_i64 glob_mem_ptr BOI_or x' y' false) as instrs'.
-      destruct (H2 (Uint63.lor n1 n2)) as [s' [s_final [fr [m' [wal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]].
+      destruct (H2 (Uint63.lor n1 n2)) as [s' [s_final [fr [m' [wal [Hwal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]]].
       exists s_final, fr.
       replace v with (Vprim (AstCommon.primInt ; (Uint63.lor n1 n2))) in * by congruence.
       split; auto. rewrite Heqinstrs' Hfr Hwal.
@@ -4499,7 +4499,7 @@ Proof.
       intro. rewrite uint63_lor_i64_or. reflexivity.
     - (* lxor *)
       inversion H1. remember (apply_binop_and_store_i64 glob_mem_ptr BOI_xor x' y' false) as instrs'.
-      destruct (H2 (Uint63.lxor n1 n2)) as [s' [s_final [fr [m' [wal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]].
+      destruct (H2 (Uint63.lxor n1 n2)) as [s' [s_final [fr [m' [wal [Hwal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]]].
       exists s_final, fr.
       replace v with (Vprim (AstCommon.primInt ; (Uint63.lxor n1 n2))) in * by congruence.
       split; auto. rewrite Heqinstrs' Hfr Hwal.
@@ -5584,7 +5584,7 @@ Proof.
         inversion H1. cbn in Hres. remember (apply_binop_and_store_f64 glob_mem_ptr BOF_add x' y') as instrs'.
         assert (Hb2sf: Binary.B2SF 53 1024 (Wasm_float.Float64.fadd (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) = Prim2SF (PrimFloat.add n1 n2)). {
           rewrite B2SF_fadd. rewrite Hb2sf1. rewrite Hb2sf2. rewrite add_spec. reflexivity. }
-        destruct (H2f (PrimFloat.add n1 n2) (Wasm_float.Float64.fadd (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) Hb2sf) as [s' [s_final [fr [m' [wal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]].
+        destruct (H2f (PrimFloat.add n1 n2) (Wasm_float.Float64.fadd (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) Hb2sf) as [s' [s_final [fr [m' [wal [Hwal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]]].
         exists s_final, fr.
         replace v with (Vprim (primFloat (PrimFloat.add n1 n2))) in * by congruence.
         split; auto. rewrite Heqinstrs' Hfr Hwal.
@@ -5593,7 +5593,7 @@ Proof.
         inversion H1. cbn in Hres. remember (apply_binop_and_store_f64 glob_mem_ptr BOF_sub x' y') as instrs'.
         assert (Hb2sf: Binary.B2SF 53 1024 (Wasm_float.Float64.fsub (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) = Prim2SF (PrimFloat.sub n1 n2)). {
           rewrite B2SF_fsub. rewrite Hb2sf1. rewrite Hb2sf2. rewrite sub_spec. reflexivity. }
-        destruct (H2f (PrimFloat.sub n1 n2) (Wasm_float.Float64.fsub (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) Hb2sf) as [s' [s_final [fr [m' [wal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]].
+        destruct (H2f (PrimFloat.sub n1 n2) (Wasm_float.Float64.fsub (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) Hb2sf) as [s' [s_final [fr [m' [wal [Hwal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]]].
         exists s_final, fr.
         replace v with (Vprim (primFloat (PrimFloat.sub n1 n2))) in * by congruence.
         split; auto. rewrite Heqinstrs' Hfr Hwal.
@@ -5602,7 +5602,7 @@ Proof.
         inversion H1. cbn in Hres. remember (apply_binop_and_store_f64 glob_mem_ptr BOF_mul x' y') as instrs'.
         assert (Hb2sf: Binary.B2SF 53 1024 (Wasm_float.Float64.fmul (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) = Prim2SF (PrimFloat.mul n1 n2)). {
           rewrite B2SF_fmul. rewrite Hb2sf1. rewrite Hb2sf2. rewrite mul_spec. reflexivity. }
-        destruct (H2f (PrimFloat.mul n1 n2) (Wasm_float.Float64.fmul (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) Hb2sf) as [s' [s_final [fr [m' [wal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]].
+        destruct (H2f (PrimFloat.mul n1 n2) (Wasm_float.Float64.fmul (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) Hb2sf) as [s' [s_final [fr [m' [wal [Hwal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]]].
         exists s_final, fr.
         replace v with (Vprim (primFloat (PrimFloat.mul n1 n2))) in * by congruence.
         split; auto. rewrite Heqinstrs' Hfr Hwal.
@@ -5611,7 +5611,7 @@ Proof.
         inversion H1. cbn in Hres. remember (apply_binop_and_store_f64 glob_mem_ptr BOF_div x' y') as instrs'.
         assert (Hb2sf: Binary.B2SF 53 1024 (Wasm_float.Float64.fdiv (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) = Prim2SF (PrimFloat.div n1 n2)). {
           rewrite B2SF_fdiv. rewrite Hb2sf1. rewrite Hb2sf2. rewrite div_spec. reflexivity. }
-        destruct (H2f (PrimFloat.div n1 n2) (Wasm_float.Float64.fdiv (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) Hb2sf) as [s' [s_final [fr [m' [wal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]].
+        destruct (H2f (PrimFloat.div n1 n2) (Wasm_float.Float64.fdiv (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w1))) (Floats.Float.of_bits (Integers.Int64.repr (Wasm_int.Int64.unsigned w2)))) Hb2sf) as [s' [s_final [fr [m' [wal [Hwal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]]].
         exists s_final, fr.
         replace v with (Vprim (primFloat (PrimFloat.div n1 n2))) in * by congruence.
         split; auto. rewrite Heqinstrs' Hfr Hwal.
