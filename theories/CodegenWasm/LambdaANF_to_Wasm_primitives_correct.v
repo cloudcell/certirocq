@@ -3263,7 +3263,7 @@ Proof.
                 = Prim2SF (PrimFloat.of_uint63 xp)) by apply B2SF_convert_ui64.
       destruct (H2f (PrimFloat.of_uint63 xp)
                   (Wasm_float.float_convert_ui64 f64m (Z_to_i64 (to_Z xp))) Hb2sf)
-        as [s' [s_final [fr [m' [wal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]].
+        as [s' [s_final [fr [m' [wal [Hwal [Hs' [Hstore [Hfr [Hsmem [Hstep [Hinv1 [Hupd_glob Hr]]]]]]]]]]]]].
       exists s_final, fr.
       replace v with (Vprim (AstCommon.primFloat; (PrimFloat.of_uint63 xp))) in * by congruence.
       split; auto.
@@ -3277,7 +3277,7 @@ Proof.
       dostep_nary 1. apply r_simple. eapply rs_convert_success; cbn; eauto.
       apply rt_refl.
       dostep_nary 2. eapply r_store_success; eauto.
-      apply Hinv1. } }
+      apply Hstep. } }
     { (* primFloat argument *)
       assert (Hrv1f: exists addrx w64, walx = Val_ptr addrx
                   /\ load_i64 m addrx = Some (VAL_int64 w64)
