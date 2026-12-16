@@ -1264,7 +1264,6 @@ Definition prim_funs_env_wellformed (cenv : ctor_env) (penv : prim_env) (prim_fu
       /\ M.get gt_tag cenv = Some (Build_ctor_ty_info (Common.BasicAst.nNamed "Gt") (Common.BasicAst.nNamed "comparison") it_comparison 0%N Gt_ord)
       /\ M.get c0_tag cenv = Some (Build_ctor_ty_info (Common.BasicAst.nNamed "C0") (Common.BasicAst.nNamed "carry") it_carry 1%N C0_ord)
       /\ M.get c1_tag cenv = Some (Build_ctor_ty_info (Common.BasicAst.nNamed "C1") (Common.BasicAst.nNamed "carry") it_carry 1%N C1_ord)
-      /\ M.get pair_tag cenv = Some (Build_ctor_ty_info (Common.BasicAst.nNamed "pair") (Common.BasicAst.nNamed "prod") it_prod 2%N pair_ord)
       /\ M.get pair_tag cenv = Some (Build_ctor_ty_info (Common.BasicAst.nNamed "pair") (Common.BasicAst.nNamed "prod") it_prod 2%N pair_ord).
 
 (* Application of primitive operators can never evaluate to a function value *)
@@ -2186,11 +2185,17 @@ Proof.
   unfold f64m, Wasm_float.Float64.Tmixin.
   cbn [Wasm_float.float_convert_ui64].
   unfold Wasm_float.Float64.convert_ui64, Wasm_float.Float64.BofZ,
-         IEEE754_extra.BofZ.
+         IEEE754_extra.BofZ, Binary.binary_normalize.
   replace (Wasm_int.Z_of_uint i64m (Int64.repr (to_Z x))) with (to_Z x).
   2: { unfold i64m, Wasm_int.Int64.Tmixin; cbn. symmetry. apply uint63_unsigned_id. }
-  rewrite -binary_normalize_equiv.
-  now rewrite of_uint63_spec.
+  rewrite -Binary.B2SF_B2BSN. rewrite Binary.B2BSN_BSN2B'.
+  assert (Heq: BinarySingleNaN.binary_normalize Wasm_float.FloatSize64.prec
+                Wasm_float.FloatSize64.emax Wasm_float.FloatSize64.prec_gt_0
+                Wasm_float.FloatSize64.Hmax mode_NE (to_Z x) 0 false
+          = binary_normalize prec emax Hprec Hmax mode_NE (to_Z x) 0 false).
+  { f_equal; try reflexivity; apply Classical_Prop.proof_irrelevance. }
+  rewrite Heq. rewrite -of_int63_equiv.
+  now rewrite B2SF_Prim2B.
 Qed.
 
 Lemma simple_arith_binop_reduce_f64 : forall state sr1 sr2 sr3 fr1 gmpv mem1 mem2 lx ly addrx addry bsx bsy vx vy bop w l,
@@ -2672,11 +2677,11 @@ Proof.
         injection Hmem2 as ->. now rewrite Hm'. }
       assert (Hinv' : INV fenv nenv s' f). {
         subst.
-        assert (mem_length m = mem_length m'). {
+        assert (HlenEq: mem_length m = mem_length m'). {
           apply store_length in Hm'. congruence. }
         assert (m.(meminst_type).(lim_max) = m'.(meminst_type).(lim_max)). {
           apply store_lim_max in Hm'. congruence. }
-        eapply update_mem_preserves_INV; auto. apply Hinv. eassumption. erewrite <- H. lia.
+        eapply update_mem_preserves_INV; auto. apply Hinv. eassumption. erewrite <- HlenEq. lia.
         congruence. exists (mem_size m); split; auto. unfold mem_size. congruence. }
       have I := Hinv'. destruct I as [_ [_ [_ [Hgmp_w' [_ [Hglob_mut [Hlinmem' [Hgmp' [_ [_ [_ [_ [_ [Hgmp_mult_two _]]]]]]]]]]]]]].
       destruct Hlinmem' as [Hmem1' [m'' [Hmem2' [size' [Hmem3' [Hmem4' Hmem5']]]]]].
@@ -2720,19 +2725,17 @@ Proof.
         eapply update_global_preserves_INV with (sr:=s') (i:=glob_mem_ptr) (num:=(VAL_int32 (N_to_i32 (gmp_v + 8)))); eauto.
         left. split. apply gmp_i32_glob; auto. now cbn. discriminate.
         now subst fr.
-        move => _. intros.
+        move => _ n0 [Heqn0 Hboundn0].
         destruct Hgmp_mult_two with (gmp_v:=gmp_v) (m:=m') as [n0' Hn0]. assumption.
         now subst s'.
         lia.
-        destruct H0 as [Heqn0 Hboundn0].
         replace n0 with (gmp_v + 8)%N. lia.
         inv Heqn0.
         simpl_eq. lia.
-        move => _. intros.
+        move => _ n0 [Heqn0 Hboundn0].
         destruct Hgmp_mult_two with (gmp_v:=gmp_v) (m:=m') as [n0' Hn0]. assumption.
         now subst s'.
         lia.
-        destruct H0 as [Heqn0 Hboundn0].
         replace n0 with (gmp_v + 8)%N.
         exists (n0' + 4)%N; lia.
         inv Heqn0.
@@ -2876,7 +2879,7 @@ Proof.
         }
         { (* x <> x1 *)
           assert (Hocc : occurs_free (Eprim x0 p [:: x ] e) x2) by now apply Free_Eprim2.
-          have H' := Hvar _ Hocc H1.
+          have H' := Hvar _ Hocc ltac:(eassumption).
           destruct H' as [val' [wal' [Hrho [Hloc Hval]]]].
           exists val', wal'. split.
           rewrite M.gso; auto. split.
@@ -2928,8 +2931,10 @@ Proof.
       subst m0.
       assert (gmp = gmp_v + 8)%N. {
         apply update_global_get_same in Hglob_sr'.
-        rewrite Hglob_sr' in H1.
-        inv H1. now simpl_eq. } subst gmp.
+        match goal with
+        | [ Hg : sglob_val _ _ glob_mem_ptr = Some (VAL_num (VAL_int32 (N_to_i32 gmp))) |- _ ] =>
+            rewrite Hglob_sr' in Hg; inv Hg
+        end. now simpl_eq. } subst gmp.
       apply store_length in Hm'. lia.
 
       exists (Val_ptr gmp_v).
@@ -3029,7 +3034,7 @@ Proof.
       dostep_nary 0. eapply r_local_get; eassumption.
       dostep_nary 1. eapply r_load_success; eauto. rewrite <- Haddrx. simpl; eauto.
       replace (wasm_deserialise b0 T_i64) with (VAL_int64 (Int64.repr (to_Z xp))) by now inversion Hloadx.
-      dostep_nary 1. apply r_simple. eapply rs_convert_success; eauto.
+      dostep_nary 1. apply r_simple. eapply rs_convert_success; cbn; eauto.
       apply rt_refl.
       dostep_nary 2. eapply r_store_success; eauto.
       apply Hstep. } }
