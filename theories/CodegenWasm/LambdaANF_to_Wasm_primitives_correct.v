@@ -2432,9 +2432,11 @@ Proof.
       rewrite sdigits2_pos_eq in Hc.
       assert (Hd : (Flocq.Core.Digits.Zdigits Flocq.Core.Zaux.radix2 (Zpos m) <= 52)%Z). {
         apply (Flocq.Core.Digits.Zdigits_le_Zpower Flocq.Core.Zaux.radix2 52 (Zpos m)).
-        assert (Hpw : Zpower (Flocq.Core.Zaux.radix_val Flocq.Core.Zaux.radix2) 52 = 2^52) by reflexivity.
+        assert (Hpw : Zpower (Flocq.Core.Zaux.radix_val Flocq.Core.Zaux.radix2) 52 = (2^52)%Z) by reflexivity.
         rewrite Hpw. cbn. lia. }
       unfold SpecFloat.emin in Hc. cbn in Hc.
+      cbn [Flocq.Core.Digits.Zdigits] in Hd.
+      change (Flocq.Core.Zaux.radix_val Flocq.Core.Zaux.radix2) with 2%Z in Hd.
       assert (Heq : (e =? -53)%Z = false) by (apply Z.eqb_neq; lia).
       rewrite Heq. reflexivity.
 Qed.
@@ -3275,7 +3277,7 @@ Proof.
       dostep_nary 1. apply r_simple. eapply rs_convert_success; cbn; eauto.
       apply rt_refl.
       dostep_nary 2. eapply r_store_success; eauto.
-      apply Hstep. } }
+      apply Hinv1. } }
     { (* primFloat argument *)
       assert (Hrv1f: exists addrx w64, walx = Val_ptr addrx
                   /\ load_i64 m addrx = Some (VAL_int64 w64)
