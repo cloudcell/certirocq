@@ -2202,12 +2202,47 @@ Lemma B2SF_fsqrt : forall (x : binary64),
   Binary.B2SF 53 1024 (Wasm_float.float_sqrt f64m x) = SF64sqrt (Binary.B2SF 53 1024 x).
 Proof.
   intros x. unfold f64m, Wasm_float.Float64.Tmixin; cbn [Wasm_float.float_sqrt].
-  destruct x as [s|s|s pl ok|s m e Bx]; try (destruct s); try reflexivity.
-  unfold Float64.sqrt, Binary.Bsqrt. rewrite B2SF_BSN2B.
-  cbn [BinarySingleNaN.Bsqrt Binary.B2BSN].
-  rewrite BinarySingleNaN.B2SF_SF2B.
-  rewrite <- binary_round_aux_equiv.
-  reflexivity.
+  destruct x as [s|s|s pl ok|s m e Bx].
+  - (* zero *)
+    unfold Wasm_float.Float64.fsqrt; cbn -[Binary.B2SF].
+    destruct (Wasm_float.Float64.eqbP (Binary.B754_zero 53 1024 s) Wasm_float.Float64.neg_infinity) as [Heq1|_];
+      [ discriminate | cbn ].
+    destruct (Wasm_float.Float64.eqbP (Binary.B754_zero 53 1024 s) Wasm_float.Float64.pos_infinity) as [Heq2|_];
+      [ discriminate | cbn ].
+    reflexivity.
+  - (* infinity *) destruct s.
+    + unfold Wasm_float.Float64.fsqrt; cbn -[Binary.B2SF].
+      destruct (Wasm_float.Float64.eqbP (Binary.B754_infinity 53 1024 true) Wasm_float.Float64.neg_infinity) as [_|Hneq1].
+      { rewrite B2SF_nan. 2: { reflexivity. } reflexivity. }
+      { exfalso. apply Hneq1. reflexivity. }
+    + unfold Wasm_float.Float64.fsqrt; cbn -[Binary.B2SF].
+      destruct (Wasm_float.Float64.eqbP (Binary.B754_infinity 53 1024 false) Wasm_float.Float64.neg_infinity) as [Heq1|_];
+        [ discriminate | cbn ].
+      destruct (Wasm_float.Float64.eqbP (Binary.B754_infinity 53 1024 false) Wasm_float.Float64.pos_infinity) as [_|Hneq2].
+      { reflexivity. }
+      { exfalso. apply Hneq2. reflexivity. }
+  - (* nan *)
+    unfold Wasm_float.Float64.fsqrt; cbn -[Binary.B2SF].
+    rewrite B2SF_nan. 2: { apply Wasm_float.Float64.nans_is_nan. } reflexivity.
+  - (* finite *) destruct s.
+    + unfold Wasm_float.Float64.fsqrt; cbn -[Binary.B2SF].
+      destruct (Wasm_float.Float64.eqbP (Binary.B754_finite 53 1024 true m e Bx) Wasm_float.Float64.neg_infinity) as [Heq1|_];
+        [ discriminate | cbn ].
+      destruct (Wasm_float.Float64.eqbP (Binary.B754_finite 53 1024 true m e Bx) Wasm_float.Float64.pos_infinity) as [Heq2|_];
+        [ discriminate | cbn ].
+      reflexivity.
+    + unfold Wasm_float.Float64.fsqrt; cbn -[Binary.B2SF].
+      destruct (Wasm_float.Float64.eqbP (Binary.B754_finite 53 1024 false m e Bx) Wasm_float.Float64.neg_infinity) as [Heq1|_];
+        [ discriminate | cbn ].
+      destruct (Wasm_float.Float64.eqbP (Binary.B754_finite 53 1024 false m e Bx) Wasm_float.Float64.pos_infinity) as [Heq2|_];
+        [ discriminate | cbn ].
+      unfold Wasm_float.Float64.sqrt, Binary.Bsqrt. rewrite B2SF_BSN2B.
+      cbn [BinarySingleNaN.Bsqrt Binary.B2BSN].
+      rewrite BinarySingleNaN.B2SF_SF2B.
+      change Wasm_float.FloatSize64.prec with prec.
+      change Wasm_float.FloatSize64.emax with emax.
+      destruct (SpecFloat.SFsqrt_core_binary prec emax (Z.pos m) e) as [[mz ez] lz].
+      symmetry. apply binary_round_aux_equiv.
 Qed.
 
 Lemma B2SF_convert_ui64 : forall (x : uint63),
@@ -3071,7 +3106,15 @@ Proof.
       assert (Hrv1f: exists addrx w64, walx = Val_ptr addrx
                   /\ load_i64 m addrx = Some (VAL_int64 w64)
                   /\ Binary.B2SF 53 1024 (Float.of_bits (Integers.Int64.repr (Int64.unsigned w64))) = Prim2SF xp). {
-        inv Hval_x. exists addr, w. auto. }
+        inv Hval_x. replace m with m0 by congruence. exists addr, w; repeat split; auto.
+        match goal with
+        | [ Heq : Vprim _ = Vprim _ |- _ ] =>
+            remember (primFloat xp) as p1; inversion Heq; subst p1
+        end.
+        match goal with
+        | [ Heq : existT _ _ _ = existT _ _ _ |- _ ] =>
+            apply Classical_Prop.EqdepTheory.inj_pair2 in Heq; subst
+        end; assumption. }
       destruct Hrv1f as [addrx [w64 [? [Hloadx Hb2sfx]]]]. subst walx.
       unfold load_i64 in Hloadx. destruct (load m addrx 0%N 8) eqn:Hloadx'. 2: discriminate.
       assert (Haddrx: addrx = (Wasm_int.N_of_uint i32m (wasm_value_to_i32 (Val_ptr addrx)))). {
