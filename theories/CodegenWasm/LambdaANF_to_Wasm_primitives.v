@@ -497,9 +497,12 @@ Definition normfr_mantissa_instrs (x : localidx) : list basic_instruction :=
    ctor ords: PNormal=0 NNormal=1 PSubn=2 NSubn=3 PZero=4 NZero=5
               PInf=6 NInf=7 NaN=8 *)
 Definition classify_instrs (x : localidx) : list basic_instruction :=
-  let sign_shift := [ BI_global_get glob_tmp3
-                    ; BI_const_num (VAL_int64 (Int64.repr 2%Z))
-                    ; BI_binop T_i64 (Binop_i BOI_mul) ] in
+  let sign_shift o := [ BI_global_get glob_tmp3
+                      ; BI_cvtop T_i32 CVO_wrap T_i64 None
+                      ; BI_const_num (N_to_VAL_i32 2%N)
+                      ; BI_binop T_i32 (Binop_i BOI_mul)
+                      ; BI_const_num (N_to_VAL_i32 (2 * o + 1)%N)
+                      ; BI_binop T_i32 (Binop_i BOI_add) ] in
   let imm o := [ BI_const_num (N_to_VAL_i32 (2 * o + 1)%N) ] in
   load_local_i64 x ++
   [ BI_global_set glob_tmp4                       (* tmp4 := bits *)
@@ -526,7 +529,7 @@ Definition classify_instrs (x : localidx) : list basic_instruction :=
       [ BI_global_get glob_tmp2
       ; BI_testop T_i64 TO_eqz
       ; BI_if (BT_valtype (Some (T_num T_i32)))
-          (sign_shift ++ imm 6%N)                   (* Inf: 2*(6+sign)+1 *)
+          (sign_shift 6%N)                   (* Inf: 2*(6+sign)+1 *)
           (imm 8%N)                                 (* NaN: ord 8 *) ]
       [ BI_global_get glob_tmp1
       ; BI_const_num (VAL_int64 (Int64.repr 2047%Z))
@@ -537,9 +540,9 @@ Definition classify_instrs (x : localidx) : list basic_instruction :=
           [ BI_global_get glob_tmp2
           ; BI_testop T_i64 TO_eqz
           ; BI_if (BT_valtype (Some (T_num T_i32)))
-              (sign_shift ++ imm 4%N)               (* Zero: 2*(4+sign)+1 *)
-              (sign_shift ++ imm 2%N) ]             (* Subn: 2*(2+sign)+1 *)
-          (sign_shift ++ imm 0%N) ]                 (* Normal: 2*sign+1 *) ].
+              (sign_shift 4%N)               (* Zero: 2*(4+sign)+1 *)
+              (sign_shift 2%N) ]             (* Subn: 2*(2+sign)+1 *)
+          (sign_shift 0%N) ]                 (* Normal: 2*sign+1 *) ].
 
 (* frshiftexp : float -> float * int —
    (g, e') with Prim2SF g, to_Z e' - 2101 = SFfrexp of the input:

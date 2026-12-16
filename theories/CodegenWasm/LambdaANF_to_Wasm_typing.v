@@ -95,6 +95,7 @@ Ltac solve_bet Hcontext :=
         (apply Hcontext; now cbn);
          (match tin with
           | [:: T_num T_i64 ] => idtac
+          | [:: T_num T_i32; T_num T_i64 ] => apply bet_weakening with (ts:=[::T_num T_i32])
           | [:: T_num T_i64; T_num T_i64 ] => apply bet_weakening with (ts:=[::T_num T_i64])
           | [:: T_num T_i64; T_num T_i64; T_num T_i64 ] => apply bet_weakening with (ts:=[::T_num T_i64 ; T_num T_i64])
           | [:: T_num T_i64; T_num T_i64; T_num T_i64; T_num T_i64 ] => apply bet_weakening with (ts:=[::T_num T_i64 ; T_num T_i64; T_num T_i64])
@@ -144,6 +145,15 @@ Ltac solve_bet Hcontext :=
   | |- be_typing _ [:: BI_relop T_f64 _] (Tf [:: T_num T_f64; T_num T_f64] _) => by apply bet_relop
   | |- be_typing _ [:: BI_relop T_i32 _] (Tf [:: T_num T_i32; T_num T_i32] _) => by apply bet_relop
   | |- be_typing _ [:: BI_relop T_i64 _] (Tf [:: T_num T_i64; T_num T_i64] _) => by apply bet_relop
+  (* conversions *)
+  | |- be_typing _ [:: BI_cvtop T_i64 CVO_extend T_i32 (Some _)] (Tf [:: T_num T_i32] _) =>
+         by eapply bet_cvtop; cbn
+  | |- be_typing _ [:: BI_cvtop T_i32 CVO_wrap T_i64 None] (Tf [:: T_num T_i64] _) =>
+         by eapply bet_cvtop; cbn
+  | |- be_typing _ [:: BI_cvtop T_f64 CVO_convert T_i64 (Some _)] (Tf [:: T_num T_i64] _) =>
+         by eapply bet_cvtop; cbn
+  | |- be_typing _ [:: BI_cvtop T_f64 CVO_convert T_i64 (Some _)] (Tf [:: T_num T_i32; T_num T_i64] _) =>
+         apply bet_weakening with (ts:=[::T_num T_i32]); by eapply bet_cvtop; cbn
 (* memory *)
   | H: lookup_N (tc_mems _) 0 = Some _ |- be_typing _ [:: BI_memory_size] (Tf [::] _) => eapply bet_memory_size; apply H
   | H: lookup_N (tc_mems _) 0 = Some _ |- be_typing _ [:: BI_memory_grow] (Tf [:: T_num T_i32] _) => eapply bet_memory_grow; apply H
@@ -301,7 +311,11 @@ Proof.
   assert (Hin4: In glob_tmp4 [:: glob_tmp1; glob_tmp2; glob_tmp3; glob_tmp4]) by (cbn; auto).
   inv Hinstrs.
   { (* Unary operations *)
-    inv H0; unfold head0_instrs, tail0_instrs, apply_unop_and_store_f64; prepare_solve_bet; solve_bet Hcontext || eapply increment_glob_mem_ptr_typing; eauto. }
+    inv H0; unfold head0_instrs, tail0_instrs, apply_unop_and_store_f64,
+      of_uint63_instrs, normfr_mantissa_instrs, frshiftexp_instrs, classify_instrs;
+      prepare_solve_bet;
+      solve_bet Hcontext || eapply increment_glob_mem_ptr_typing
+       || (eapply apply_binop_and_store_i64_typing || eapply apply_binop_and_store_f64_typing); eauto. }
   { (* Binary operations *)
     inversion H1; unfold div_instrs, mod_instrs, shift_instrs, make_boolean_valued_comparison, make_boolean_valued_comparison_f64,
       compare_instrs, mulc_instrs, diveucl_instrs, apply_add_carry_operation, apply_sub_carry_operation, bitmask_instrs, load_local_i64, load_local_f64;

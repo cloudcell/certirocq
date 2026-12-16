@@ -253,7 +253,23 @@ Inductive repr_primitive_unary_operation : primop -> localidx -> list basic_inst
     repr_primitive_unary_operation PrimFloatabs x (apply_unop_and_store_f64 glob_mem_ptr UOF_abs x)
 
 | Rprim_fneg: forall x,
-    repr_primitive_unary_operation PrimFloatneg x (apply_unop_and_store_f64 glob_mem_ptr UOF_neg x).
+    repr_primitive_unary_operation PrimFloatneg x (apply_unop_and_store_f64 glob_mem_ptr UOF_neg x)
+
+| Rprim_fof_uint63: forall x,
+    repr_primitive_unary_operation PrimFloatof_uint63 x
+      (of_uint63_instrs glob_mem_ptr x)
+
+| Rprim_fnormfr_mantissa: forall x,
+    repr_primitive_unary_operation PrimFloatnormfr_mantissa x
+      (normfr_mantissa_instrs glob_mem_ptr glob_tmp1 x)
+
+| Rprim_ffrshiftexp: forall x,
+    repr_primitive_unary_operation PrimFloatfrshiftexp x
+      (frshiftexp_instrs glob_mem_ptr glob_tmp1 glob_tmp2 glob_tmp3 glob_tmp4 x)
+
+| Rprim_fclassify: forall x,
+    repr_primitive_unary_operation PrimFloatclassify x
+      (classify_instrs glob_tmp1 glob_tmp2 glob_tmp3 glob_tmp4 x).
 
 Inductive repr_primitive_binary_operation : primop -> localidx -> localidx -> list basic_instruction -> Prop :=
 | Rprim_add : forall x y,
