@@ -40,6 +40,16 @@ Definition C1_ord    := 1%N.
 
 Definition pair_ord  := 0%N.
 
+Definition PNormal_ord := 0%N.
+Definition NNormal_ord := 1%N.
+Definition PSubn_ord   := 2%N.
+Definition NSubn_ord   := 3%N.
+Definition PZero_ord   := 4%N.
+Definition NZero_ord   := 5%N.
+Definition PInf_ord    := 6%N.
+Definition NInf_ord    := 7%N.
+Definition NaN_ord     := 8%N.
+
 
 (* Path of the PrimInt63 module in the kernel: Corelib.Numbers.Cyclic.Int63.PrimInt63 *)
 Definition primInt63ModPath : Kernames.modpath :=
