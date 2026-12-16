@@ -257,7 +257,7 @@ Definition translate_primitive_operation (nenv : name_env) (lenv : localvar_env)
       match args with
       | [ x ] =>
           x_var <- translate_var nenv lenv x "translate primitive unop operand";;
-          translate_primitive_unary_op glob_mem_ptr op x_var
+          translate_primitive_unary_op glob_mem_ptr glob_tmp1 glob_tmp2 glob_tmp3 glob_tmp4 op x_var
 
       | [ x ; y ] =>
           x_var <- translate_var nenv lenv x "translate primitive binary operator 1st operand";;

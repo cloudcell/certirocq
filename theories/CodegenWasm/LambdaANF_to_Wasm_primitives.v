@@ -84,7 +84,11 @@ Inductive primop :=
 | PrimFloatleb
 | PrimFloatsqrt
 | PrimFloatabs
-| PrimFloatneg.
+| PrimFloatneg
+| PrimFloatof_uint63
+| PrimFloatnormfr_mantissa
+| PrimFloatfrshiftexp
+| PrimFloatclassify.
 
 Definition primop_map : KernameMap.t primop :=
   KernameMap.add (primInt63ModPath, "add") PrimInt63add
@@ -121,7 +125,11 @@ Definition primop_map : KernameMap.t primop :=
     (KernameMap.add (primFloatModPath, "sqrt") PrimFloatsqrt
     (KernameMap.add (primFloatModPath, "abs") PrimFloatabs
     (KernameMap.add (primFloatModPath, "opp") PrimFloatneg
-    (KernameMap.empty primop)))))))))))))))))))))))))))))))))).
+    (KernameMap.add (primFloatModPath, "of_uint63") PrimFloatof_uint63
+    (KernameMap.add (primFloatModPath, "normfr_mantissa") PrimFloatnormfr_mantissa
+    (KernameMap.add (primFloatModPath, "frshiftexp") PrimFloatfrshiftexp
+    (KernameMap.add (primFloatModPath, "classify") PrimFloatclassify
+    (KernameMap.empty primop)))))))))))))))))))))))))))))))))))))).
 
 Definition load_local_i64 (i : localidx) : list basic_instruction :=
   [ BI_local_get i ; BI_load T_i64 None {| memarg_offset:=0%N; memarg_align:=2%N |} ].
@@ -445,6 +453,170 @@ Definition tail0_instrs (x : localidx) : list basic_instruction :=
     ; BI_global_get glob_mem_ptr
     ] ++ increment_glob_mem_ptr 8%N.
 
+Definition f64_sign_bit    := 9223372036854775808%Z.  (* 1 << 63 *)
+Definition f64_mant_mask   := 4503599627370495%Z.       (* 2^52 - 1 *)
+Definition f64_mant_msb    := 4503599627370496%Z.       (* 2^52 *)
+Definition f64_noexp_mask  := 9227875666482146303%Z.    (* ~(2047<<52): sign|mantissa *)
+Definition f64_half_exp    := 4602678819172646912%Z.    (* 1022 << 52 *)
+
+(* of_uint63 : int -> float — numeric conversion (f64.convert_i64_u) *)
+Definition of_uint63_instrs (x : localidx) : list basic_instruction :=
+  BI_global_get glob_mem_ptr ::
+  load_local_i64 x ++
+  [ BI_cvtop T_f64 CVO_convert T_i64 (Some SX_U)
+  ; BI_store T_f64 None {| memarg_offset:=0%N; memarg_align:=2%N |}
+  ; BI_global_get glob_mem_ptr
+  ] ++ increment_glob_mem_ptr 8%N.
+
+(* normfr_mantissa : float -> int —
+   53-bit significand (MSB set) iff |f| in [0.5, 1) i.e. biased exp = 1022,
+   else 0 — see SFnormfr_mantissa *)
+Definition normfr_mantissa_instrs (x : localidx) : list basic_instruction :=
+  BI_global_get glob_mem_ptr ::
+  load_local_i64 x ++
+  [ BI_const_num f64_mant_mask
+  ; BI_binop T_i64 (Binop_i BOI_and)
+  ; BI_global_set glob_tmp1 ] ++
+  load_local_i64 x ++
+  [ BI_const_num (VAL_int64 (Int64.repr 52%Z))
+  ; BI_binop T_i64 (Binop_i (BOI_shr SX_U))
+  ; BI_const_num (VAL_int64 (Int64.repr 2047%Z))
+  ; BI_binop T_i64 (Binop_i BOI_and)
+  ; BI_const_num (VAL_int64 (Int64.repr 1022%Z))
+  ; BI_relop T_i64 (Relop_i ROI_eq)
+  ; BI_if (BT_valtype (Some (T_num T_i64)))
+      ([ BI_global_get glob_tmp1
+       ; BI_const_num f64_mant_msb
+       ; BI_binop T_i64 (Binop_i BOI_or) ])
+      [ BI_const_num (VAL_int64 (Int64.repr 0%Z)) ]
+  ; BI_store T_i64 None {| memarg_offset:=0%N; memarg_align:=2%N |}
+  ; BI_global_get glob_mem_ptr
+  ] ++ increment_glob_mem_ptr 8%N.
+
+(* classify : float -> float_class — unboxed ord 2*ord+1;
+   ctor ords: PNormal=0 NNormal=1 PSubn=2 NSubn=3 PZero=4 NZero=5
+              PInf=6 NInf=7 NaN=8 *)
+Definition classify_instrs (x : localidx) : list basic_instruction :=
+  let sign_shift := [ BI_global_get glob_tmp3
+                    ; BI_const_num (VAL_int64 (Int64.repr 2%Z))
+                    ; BI_binop T_i64 (Binop_i BOI_mul) ] in
+  let imm o := [ BI_const_num (N_to_VAL_i32 (2 * o + 1)%N) ] in
+  load_local_i64 x ++
+  [ BI_global_set glob_tmp4                       (* tmp4 := bits *)
+  ; BI_global_get glob_tmp4
+  ; BI_const_num (VAL_int64 (Int64.repr 52%Z))
+  ; BI_binop T_i64 (Binop_i (BOI_shr SX_U))
+  ; BI_global_set glob_tmp1                       (* tmp1 := sign<<11|exp *)
+  ; BI_global_get glob_tmp4
+  ; BI_const_num f64_mant_mask
+  ; BI_binop T_i64 (Binop_i BOI_and)
+  ; BI_global_set glob_tmp2                       (* tmp2 := mantissa *)
+  ; BI_global_get glob_tmp1
+  ; BI_const_num (VAL_int64 (Int64.repr 2048%Z))
+  ; BI_relop T_i64 (Relop_i (ROI_ge SX_U))
+  ; BI_cvtop T_i64 CVO_extend T_i32 (Some SX_U)
+  ; BI_global_set glob_tmp3                       (* tmp3 := sign ∈{0,1} *)
+  ; BI_global_get glob_tmp1
+  ; BI_const_num (VAL_int64 (Int64.repr 2047%Z))
+  ; BI_binop T_i64 (Binop_i BOI_and)
+  ; BI_const_num (VAL_int64 (Int64.repr 2047%Z))
+  ; BI_relop T_i64 (Relop_i ROI_eq)
+  ; BI_if (BT_valtype (Some (T_num T_i32)))
+      (* exp = 2047: NaN (mant <> 0) or Inf *)
+      [ BI_global_get glob_tmp2
+      ; BI_testop T_i64 TO_eqz
+      ; BI_if (BT_valtype (Some (T_num T_i32)))
+          (sign_shift ++ imm 6%N)                   (* Inf: 2*(6+sign)+1 *)
+          (imm 8%N)                                 (* NaN: ord 8 *) ]
+      [ BI_global_get glob_tmp1
+      ; BI_const_num (VAL_int64 (Int64.repr 2047%Z))
+      ; BI_binop T_i64 (Binop_i BOI_and)
+      ; BI_testop T_i64 TO_eqz
+      ; BI_if (BT_valtype (Some (T_num T_i32)))
+          (* exp = 0: subnormal (mant <> 0) or zero *)
+          [ BI_global_get glob_tmp2
+          ; BI_testop T_i64 TO_eqz
+          ; BI_if (BT_valtype (Some (T_num T_i32)))
+              (sign_shift ++ imm 4%N)               (* Zero: 2*(4+sign)+1 *)
+              (sign_shift ++ imm 2%N) ]             (* Subn: 2*(2+sign)+1 *)
+          (sign_shift ++ imm 0%N) ]                 (* Normal: 2*sign+1 *) ].
+
+(* frshiftexp : float -> float * int —
+   (g, e') with Prim2SF g, to_Z e' - 2101 = SFfrexp of the input:
+   - normal    : g = f with exp-field := 1022 ; e' = ef + 1079
+   - subnormal : L = bit-length of mant; g = sign|1022|((mant << (clz-11)) & mask52)
+                 e' = L + 1027 = 1091 - clz
+   - zero/inf/nan: (f, 0) *)
+Definition frshiftexp_instrs (x : localidx) : list basic_instruction :=
+  load_local_i64 x ++
+  [ BI_global_set glob_tmp4                       (* tmp4 := bits *)
+  ; BI_global_get glob_tmp4
+  ; BI_const_num (VAL_int64 (Int64.repr 52%Z))
+  ; BI_binop T_i64 (Binop_i (BOI_shr SX_U))
+  ; BI_global_set glob_tmp1                       (* tmp1 := sign<<11|exp *)
+  ; BI_global_get glob_tmp4
+  ; BI_const_num f64_mant_mask
+  ; BI_binop T_i64 (Binop_i BOI_and)
+  ; BI_global_set glob_tmp2                       (* tmp2 := mantissa *)
+  ; BI_global_get glob_tmp1
+  ; BI_const_num (VAL_int64 (Int64.repr 2047%Z))
+  ; BI_binop T_i64 (Binop_i BOI_and)
+  ; BI_global_set glob_tmp3                       (* tmp3 := exp field *)
+  ; BI_global_get glob_tmp3
+  ; BI_const_num (VAL_int64 (Int64.repr 2047%Z))
+  ; BI_relop T_i64 (Relop_i ROI_eq)
+  ; BI_if (BT_valtype None)
+      (* inf/nan: (f, 0) *)
+      [ BI_global_get glob_tmp4 ; BI_global_set glob_tmp1
+      ; BI_const_num (VAL_int64 (Int64.repr 0%Z)) ; BI_global_set glob_tmp2 ]
+      [ BI_global_get glob_tmp3
+      ; BI_testop T_i64 TO_eqz
+      ; BI_if (BT_valtype None)
+          (* exp = 0: zero or subnormal *)
+          [ BI_global_get glob_tmp2
+          ; BI_testop T_i64 TO_eqz
+          ; BI_if (BT_valtype None)
+              (* zero: (f, 0) *)
+              [ BI_global_get glob_tmp4 ; BI_global_set glob_tmp1
+              ; BI_const_num (VAL_int64 (Int64.repr 0%Z)) ; BI_global_set glob_tmp2 ]
+              (* subnormal *)
+              [ BI_global_get glob_tmp2
+              ; BI_unop T_i64 (Unop_i UOI_clz)
+              ; BI_global_set glob_tmp3           (* tmp3 := clz *)
+              ; BI_global_get glob_tmp2
+              ; BI_global_get glob_tmp3
+              ; BI_const_num (VAL_int64 (Int64.repr 11%Z))
+              ; BI_binop T_i64 (Binop_i BOI_sub)
+              ; BI_binop T_i64 (Binop_i BOI_shl)
+              ; BI_const_num f64_mant_mask
+              ; BI_binop T_i64 (Binop_i BOI_and)
+              ; BI_global_set glob_tmp1           (* tmp1 := g's mant52 *)
+              ; BI_global_get glob_tmp4
+              ; BI_const_num f64_sign_bit
+              ; BI_binop T_i64 (Binop_i BOI_and)
+              ; BI_const_num f64_half_exp
+              ; BI_binop T_i64 (Binop_i BOI_or)
+              ; BI_global_get glob_tmp1
+              ; BI_binop T_i64 (Binop_i BOI_or)
+              ; BI_global_set glob_tmp1           (* tmp1 := g bits *)
+              ; BI_const_num (VAL_int64 (Int64.repr 1091%Z))
+              ; BI_global_get glob_tmp3
+              ; BI_binop T_i64 (Binop_i BOI_sub)
+              ; BI_global_set glob_tmp2 ]         (* tmp2 := e' *)
+          ]
+          (* normal *)
+          [ BI_global_get glob_tmp4
+          ; BI_const_num f64_noexp_mask
+          ; BI_binop T_i64 (Binop_i BOI_and)
+          ; BI_const_num f64_half_exp
+          ; BI_binop T_i64 (Binop_i BOI_or)
+          ; BI_global_set glob_tmp1               (* tmp1 := g bits *)
+          ; BI_global_get glob_tmp3
+          ; BI_const_num (VAL_int64 (Int64.repr 1079%Z))
+          ; BI_binop T_i64 (Binop_i BOI_add)
+          ; BI_global_set glob_tmp2 ] ]           (* tmp2 := e' *)
+  ] ++ make_product glob_tmp1 glob_tmp2.
+
 Definition apply_unop_and_store_f64 (op : unop_f) (x : localidx) : list basic_instruction :=
   BI_global_get glob_mem_ptr ::
   load_local_f64 x ++
@@ -460,6 +632,10 @@ Definition translate_primitive_unary_op op (x : localidx) : error (list basic_in
   | PrimFloatsqrt => Ret (apply_unop_and_store_f64 UOF_sqrt x)
   | PrimFloatabs  => Ret (apply_unop_and_store_f64 UOF_abs x)
   | PrimFloatneg  => Ret (apply_unop_and_store_f64 UOF_neg x)
+  | PrimFloatof_uint63 => Ret (of_uint63_instrs x)
+  | PrimFloatnormfr_mantissa => Ret (normfr_mantissa_instrs x)
+  | PrimFloatfrshiftexp => Ret (frshiftexp_instrs x)
+  | PrimFloatclassify => Ret (classify_instrs x)
   | _ => Err "Unknown primitive unary operator"
   end.
 
